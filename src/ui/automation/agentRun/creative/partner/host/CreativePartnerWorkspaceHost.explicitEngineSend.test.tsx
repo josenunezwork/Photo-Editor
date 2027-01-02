@@ -8,7 +8,7 @@ import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA } from '@/lib/automation/generalImag
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerPort, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
 import type { AskWish } from '@/lib/automation/askFace/askFace';
-import { hasAskReferenceFor, resetAskReferenceAttachmentState, stageAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
+import { handoffAskReferenceOnSubmit, hasAskReferenceFor, peekAskReference, resetAskReferenceAttachmentState, stageAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { askRoads } from '@/ui/canvas/ask-face-lazy/askRoads';
 import { rememberDesks, rememberKeptWish } from '@/lib/automation/askFace/editBefore';
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
@@ -495,6 +495,29 @@ describe('the box of the panel with the new Ask on', () => {
     expect(hasAskReferenceFor(id, 'other words', '')).toBe(false);
     act(() => { bar().added!.back(); });
     expect(hasAskReferenceFor(id, 'other words', '')).toBe(true);
+    act(() => { resetAskReferenceAttachmentState(); });
+  });
+
+  it('says of an added image what the press will do with it, and never that it stayed here while it would go', async () => {
+    paidEngine();
+    const { composer } = await renderWithAccount(), id = useEditorStore.getState().document!.id, image = new File(['x'], 'logo.png');
+    const ofImage = (): string => [...document.querySelectorAll('[data-ask-reference-route], [data-ask-reference-unused]')].map(one => one.textContent).join(' ');
+    let look!: () => void;
+    act(() => { stageAskReference(id, { file: image, name: 'logo.png', width: 40, height: 40 }); handoffAskReferenceOnSubmit(id, 'make it warmer'); });
+    await waitFor(() => expect(ofImage()).toContain('Stayed on this device.'), { timeout: 5_000 });
+    road.wait = new Promise((done) => { look = done; });
+    fireEvent.change(composer, { target: { value: wish } });
+    await waitFor(() => expect(road.looks).toBeGreaterThan(0));
+    expect(ofImage()).toBe('');
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    // The press sent nothing, so nothing counts down to "stayed on this device" either.
+    expect(peekAskReference(id, wish)).toBeNull();
+    look();
+    await waitFor(() => expect(line()).toContain(SHORT));
+    expect([ofImage(), road.sent]).toEqual(['Goes with your words when you send', []]);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 600)); });
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await waitFor(() => expect(road.sent).toEqual([{ words: wish, files: null, pictures: true, added: image }]));
     act(() => { resetAskReferenceAttachmentState(); });
   });
 

@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import * as jpeg from 'jpeg-js';
 import { expect } from 'vitest';
 import { createWholePhotoConsent } from '@/automationRuntime/generalImage/wholePhotoStop';
@@ -52,8 +53,13 @@ function gemini(kept: string[], cap: number, options: Partial<Parameters<typeof 
 }
 async function geminiPictures(bodies: readonly string[]): Promise<Picture[]> {
   const first = bodies.map(body => (JSON.parse(body) as { input: { type: string; mime_type?: string; data?: string }[] }).input.find(part => part.type === 'image')!);
-  return Promise.all(first.map(async part => part.mime_type === 'image/png'
-    ? decodePngPixels(Buffer.from(part.data!, 'base64')) : jpeg.decode(Buffer.from(part.data!, 'base64'), { useTArray: true })));
+  const shown: Picture[] = [];
+  for (const part of first) {
+    await nextTurn();
+    shown.push(part.mime_type === 'image/png'
+      ? await decodePngPixels(Buffer.from(part.data!, 'base64')) : jpeg.decode(Buffer.from(part.data!, 'base64'), { useTArray: true }));
+  }
+  return shown;
 }
 export const SERVICES = {
   openai: async (cap: number) => {
@@ -93,9 +99,12 @@ function onCanvas(width: number, height: number, by: number, mark: number): Gene
   return { id: 'mask', name: 'mask', role: 'mask', ...encodeGeneralImagePixels(w, h, rgba)! };
 }
 
+/** One picture through a service. It awaits nothing that is not settled already, so without `nextTurn` a whole table would
+ * hold its worker for longer than the 60 s that Vitest waits for an answer where coverage is measured. */
 export async function row(name: ServiceName, cap: number, [width, height]: readonly [number, number], mark: number, canvas: number, marked: boolean, cropOnly = true) {
   const { service, pictures } = await SERVICES[name](cap);
   const { source, mask } = photo(width, height, mark);
+  await nextTurn();
   const imageService = await service.status(signal);
   const request: GeneralImageServiceRequest = {
     version: GENERAL_IMAGE_PROTOCOL, taskId: 'table', intentEpoch: 0, prompt: 'Remove the red sticker.', source, imageService, maxCostMicros: cropOnly ? Math.min(cap, 150_000) : cap,
@@ -108,8 +117,11 @@ export async function row(name: ServiceName, cap: number, [width, height]: reado
     binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'photo-1',
   };
   const asked = createWholePhotoConsent({ input: () => input, service: () => imageService, turn: () => 'table:0' }).needsClick(request);
+  await nextTurn();
   await deliver(service, request);
+  await nextTurn();
   const sent = await pictures();
+  await nextTurn();
   return { label: `${name} ${cap} ${width}x${height} mark ${mark}${canvas ? ` canvas +${canvas}` : ''}${cropOnly ? '' : ' not crop-only'}`, asked, planned: sentPhotoShare(request, 1), shown: Math.max(0, ...sent.map(shareIn)), sent: sent.length, pictures: sent };
 }
 export async function deliver(service: { imageEdit: (request: GeneralImageServiceRequest, signal: AbortSignal) => Promise<unknown> }, request: GeneralImageServiceRequest) {

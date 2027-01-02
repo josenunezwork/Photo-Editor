@@ -28,16 +28,14 @@ type UndoStored = (batch: StoredAskSetKeepBatch) => Promise<AskSetUndoOutcome | 
 
 /**
  * Makes a Keep of Ask's drafts one step of the project's Undo, in the place where it was pressed. Call the returned
- * function once when the Keep ends. `andThen` does what else belongs to the step before it is recorded. Undo of it is Ask's own: the open set's while it holds the photos, else the stored one.
+ * function once when the Keep ends. Undo of it is Ask's own: the open set's while it holds the photos, else the stored one.
  */
-export function beginAskSetKeepStep(projectId: string | null, actionId: string, undoStored: UndoStored, asked?: string, andThen?: (change: ProjectChange | null) => Promise<ProjectChange | null>): (kept: readonly AskSetKeptPhoto[]) => Promise<void> {
+export function beginAskSetKeepStep(projectId: string | null, actionId: string, undoStored: UndoStored, asked?: string): (kept: readonly AskSetKeptPhoto[]) => Promise<void> {
   const project = projectId === null ? undefined : useLibraryStore.getState().projects.find(item => item.id === projectId);
   if (!project) return async () => undefined;
   const finish = beginProjectStep(project.id);
   return async (kept) => {
-    const change = kept.length ? keptChange({ projectId: project.id, projectCreatedAt: project.createdAt, actionId }, kept, undoStored, asked) : null;
-    let last = change;
-    try { if (andThen) last = await andThen(change); } finally { await finish(last); }
+    await finish(kept.length ? keptChange({ projectId: project.id, projectCreatedAt: project.createdAt, actionId }, kept, undoStored, asked) : null);
   };
 }
 

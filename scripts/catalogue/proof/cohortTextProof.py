@@ -302,8 +302,7 @@ def review(args, receipt, root, rows, batch, out):
         known = catalog_rows(legacy_root, args.census, list(PRIMARY), allow_missing=True)
         for task, (prefix, artwork, expected_digest) in TASKS.items():
             row = next(row for row in known if row.path.startswith(prefix))
-            fixture_root = safe(SCRIPTS / "generalImageWorker" / "__fixtures__" / "overlay-structure" / task)
-            source = rgba(fixture_root / "source.png")
+            source = rgba(safe(args.saved / (task + "__r1")) / "source.png")
             if rgba_digest(source) != expected_digest:
                 raise ValueError(f"Retained source digest mismatch for {task}")
             cohort = next(c for c in receipt["cohorts"] if c["artwork"] == artwork)

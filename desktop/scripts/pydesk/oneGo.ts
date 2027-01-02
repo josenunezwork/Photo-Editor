@@ -304,7 +304,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
   let best: Made | null = null, judged: Judged | null = null, isByLook = false;
   const go = async (eye: Awaited<ReturnType<typeof openResultEye>>): Promise<OneGoEnd> => {
     const words = await Promise.all(texts.map(async (path) => wordsOf(basename(path), await readFile(path, 'utf8'))));
-    const given = eye.photos.flatMap(({ name, says, view }): Said[] => [`Given: ${name} (${says}):`, { jpeg: view }]);
+    const given = eye.photos.flatMap(({ name, outline, says, view }): Said[] => [`Given: ${name} (${says}):`, ...(view ? [{ jpeg: view }] : []), ...(outline ? [outline] : [])]);
     first = [...given, ...earlier, [...words, `The wish:\n${wish}`].join('\n\n')];
     onStep('The program is written', { does: 'write' });
     const program = programIn(await write('program', first)) ?? programIn(await write('program', [...first, `${NO_BLOCK} Write the program as one whole block, shorter.`]));

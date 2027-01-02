@@ -98,13 +98,13 @@ it('through a set: each photo is alone in its box, and is brought to what is usu
   const over = shop.run.mock.calls.map(([, names]) => names.length);
   // The whole set is asked once, for a plan, and every photo is then made by itself.
   expect([over.filter((count) => count === 10).length, over.every((count) => count === 1 || count === 10), shop.facts.find.mock.calls.length]).toEqual([1, true, 10]);
-}, 30_000);
+});
 
 it('through a set: `photos.usual` is that of the whole set for each, whatever else its program does with its photo', async () => {
   const shop = setOf('const usual = await photos.usual; console.log(`${usual.count} ${usual.foot.toFixed(2)}`); photo.light(usual.foot > 0.5 ? 0.2 : -0.2).save();'), end = await shop.go(), said = await Promise.all(shop.run.mock.results.map(({ value }) => value as ReturnType<OnceHands['run']>));
   expect(end.rows.every(({ kept }) => kept !== null)).toBe(true);
   expect(new Set(said.map(({ printed }) => printed).filter((one) => !one.startsWith('{')))).toEqual(new Set(['10 0.83']));
-}, 30_000);
+});
 
 it('what was made of a photo in one set is not taken for what the same program makes of it in another', async () => {
   const program = 'photos.same({ground: null, size: [100, 100], fills: 0.6, shadow: null, light: null});', records = new Map<string, RunOne>(), pictures = new Map<string, Pixels>(), record: OnceHands['record'] = { get: (key) => Promise.resolve(records.get(key) ?? null), put: (key, one) => { records.set(key, one); return Promise.resolve(); } };
@@ -114,15 +114,15 @@ it('what was made of a photo in one set is not taken for what the same program m
   expect(records.size).toBe(nine);
   await setOf(program, shopOf(10), { record }, pictures).go();
   expect(records.size).toBe(nine + 10);
-}, 30_000);
+});
 
 it('hands the brand of the project into the box of each photo of a set', async () => {
   const shop = setOf('photos.same({ground: brand.colors[0], size: [100, 100], fills: 0.6, shadow: 0});', shopOf(9), { recipes: { files: recipeFiles({ brand: { colors: ['#112233'], fonts: [] } }), declaredIn } }), end = await shop.go();
   expect(end.rows.map(({ kept }) => [...(shop.kept.get(kept ?? '')?.data.slice(0, 3) ?? [])])).toEqual(Array.from({ length: 9 }, () => [17, 34, 51]));
-}, 30_000);
+});
 
 it('a program that leaves a photo of its set out says so in words, and does not pass for one that made it', async () => {
   const shop = setOf("photos.slice(-3).same({ground: '#ffffff', size: [100, 100], fills: 0.6, foot: 0.8, light: null, shadow: 0});");
   await expect(shop.go()).rejects.toThrow();
   expect(shop.wrongs.join(' ')).toContain('says nothing of');
-}, 30_000);
+});

@@ -25,7 +25,7 @@ import type { Rounds } from './pyDeskRounds';
 import { rowsTool } from './pyDeskRows';
 
 /** Goes into the print of each call: raise it when a function behind these gives something else, or old answers are given out for new ones. */
-const MADE = 2;
+const MADE = 3;
 const MOST_FILE = 480 * 1024 * 1024, MOST_ROWS = 1000, MOST_COLUMNS = 120, MOST_CELL = 5000, MOST_SIZES = 12, MOST_WORDS = 400;
 /** The kit names no more than so many files in one of its sentences, so one program makes no more of them. */
 const MOST_A_PROGRAM = 30;
@@ -83,13 +83,28 @@ function isLoose(layer: Layer): boolean {
   if (layer.kind !== 'picture' || layer.hasMask || layer.clipping) return false;
   try { return !isFrame(layer.picture()); } catch { return false; }
 }
+/** Groups, and what has no pixels, are known by their path. Where a path is there twice each gets a number, and the kit does not know those names: `twins` are their numbers in the list. */
+function calledIn(doc: Doc): { readonly names: ReadonlyMap<Layer, string>; readonly twins: readonly number[] } {
+  const all = doc.all(), names = new Map(namesIn(doc)), others = all.filter((layer) => !names.has(layer)), paths = new Map<string, number>(), twins: number[] = [];
+  for (const { path } of others) paths.set(nameKey(path), (paths.get(nameKey(path)) ?? 0) + 1);
+  const taken = new Set([...names.values(), ...others.map(({ path }) => path)].map(nameKey));
+  for (const layer of others) {
+    if (paths.get(nameKey(layer.path)) === 1) { names.set(layer, layer.path); continue; }
+    let n = 1;
+    while (taken.has(nameKey(`${layer.path} ${n}`))) n += 1;
+    const name = `${layer.path} ${n}`;
+    taken.add(nameKey(name)); names.set(layer, name); twins.push(all.indexOf(layer));
+  }
+  return { names, twins };
+}
 function listed(doc: Doc): Readonly<Record<string, unknown>> {
-  const names = namesIn(doc);
+  const { names, twins } = calledIn(doc);
   return {
     width: doc.width, height: doc.height,
     /** Why the file has no finished picture of its layers as they are; null where it has one. */
     undrawn: isMarkedOld(doc.file) ? undrawnIn(doc).join('; ') || 'it was saved without one' : null,
-    layers: doc.all().map((layer) => ({ name: names.get(layer) ?? layer.path, kind: layer.kind, text: layer.text, font: layer.fonts[0] ?? null, size: layer.fontSize, color: layer.color, opacity: layer.opacity, hidden: !layer.shown, group: layer.parent?.path ?? null, place: placeOf(layer) })),
+    twins,
+    layers: doc.all().map((layer) => ({ name: names.get(layer)!, kind: layer.kind, text: layer.text, font: layer.fonts[0] ?? null, size: layer.fontSize, color: layer.color, opacity: layer.opacity, hidden: !layer.shown, group: layer.parent ? names.get(layer.parent)! : null, place: placeOf(layer) })),
   };
 }
 const listTool: NamedTool = ({ bytes }, [strip, ...more]) => (!isBytes(bytes, strip) || more.length ? null : {
@@ -101,15 +116,16 @@ const notesOf = (said: string, more: readonly string[] = []): string[] => [...ne
 const CARD = 'files.find((name) => /^card\\.ps[db]$/u.test(name))';
 const answered = <T>({ answer }: ProgramBoxOutcome): T => { if (!answer) throw new Error('The box gave no answer.'); return answer.value as T; };
 
-/** A new picture is handed over as what a function makes of the old one: as large as that, it goes back to the pixel. `isNew`: nobody here can open the old one. Moved is by the number of a layer in the list. */
-const CHANGE = `const { moves, set } = JSON.parse(await readText('ask.json')), card = ${CARD}, ending = card.slice(-4);
+/** A new picture is handed over as what a function makes of the old one: as large as that, it goes back to the pixel. `isNew`: nobody here can open the old one. Moved is by the number of a layer in the list, and so are the eyes of those that the kit cannot tell apart by name. */
+const CHANGE = `const { eyes, moves, set } = JSON.parse(await readText('ask.json')), card = ${CARD}, ending = card.slice(-4);
 let now = card, said = '';
 if (set.length) {
   const made = await layers(card).set(Object.fromEntries(set.map(([name, value]) => [name, value === null || typeof value !== 'object' ? value : value.isNew ? value.picture : () => readPicture(value.picture)]))).say('§').save('set' + ending);
   now = 'set' + ending; said = made.said;
 }
-if (moves.length) {
+if (moves.length || eyes.length) {
   const doc = await openFile(now), all = doc.all();
+  for (const [n, isHidden] of eyes) all[n].hidden = isHidden;
   for (const [n, left, top] of moves) all[n].move({ left, top });
   doc.saveCopy('moved' + ending);
 }
@@ -117,18 +133,19 @@ answer({ say: 'Done.', value: said });`;
 type Value = string | boolean | null | { readonly picture: string };
 const isPair = (value: unknown): value is readonly [string, Value] => Array.isArray(value) && value.length === 2 && isName(value[0]) && (value[1] === null || typeof value[1] === 'boolean' || isText(value[1], MOST_CELL) || (isRecord(value[1]) && isFileName(value[1].picture)));
 const isMove = (value: unknown): value is readonly [number, number, number] => Array.isArray(value) && value.length === 3 && isWhole(value[0], 0, 100_000) && isWhole(value[1], -30_000, 30_000) && isWhole(value[2], -30_000, 30_000);
+const isEye = (value: unknown): value is readonly [number, boolean] => Array.isArray(value) && value.length === 2 && isWhole(value[0], 0, 100_000) && typeof value[1] === 'boolean';
 /** Smart objects whose contents the app cannot open, such as a layered file: they take a picture as a photo is laid into a place. */
 async function closedIn(card: Uint8Array<ArrayBuffer>): Promise<readonly string[]> {
   const doc = await docOf(card), names = namesIn(doc);
   return doc.all().flatMap((layer) => (layer.kind === 'smart object' && !contentsOf(layer) ? [names.get(layer) ?? layer.path] : []));
 }
-const changeTool = (boxes: DeskBoxes): NamedTool => ({ bytes, moves, pictures, set }, [strip, photos, ...more]) => {
-  if (!isBytes(bytes, strip) || more.length || !isList(set, MOST_ROWS, isPair) || !isList(moves, MOST_ROWS, isMove) || !(set.length || moves.length) || !arePictures(pictures, photos)) return null;
+const changeTool = (boxes: DeskBoxes): NamedTool => ({ bytes, eyes, moves, pictures, set }, [strip, photos, ...more]) => {
+  if (!isBytes(bytes, strip) || more.length || !isList(set, MOST_ROWS, isPair) || !isList(moves, MOST_ROWS, isMove) || !isList(eyes, MOST_ROWS, isEye) || !(set.length || moves.length || eyes.length) || !arePictures(pictures, photos)) return null;
   return {
-    args: { made: MADE, bytes, moves, pictures, set },
+    args: { made: MADE, bytes, eyes, moves, pictures, set },
     make: async ([one, other], signal) => {
       const card = bytesIn(one!, bytes), closed = pictures.length ? await closedIn(card) : [], asked = set.map(([name, value]): readonly [string, unknown] => [name, isRecord(value) && closed.includes(name) ? { ...value, isNew: true } : value]);
-      const outcome = await boxes.run(CHANGE, { [cardOf(card)]: { bytes: card }, 'ask.json': asJson({ moves, set: asked }), ...picturesIn(pictures, other) }, signal), last = outcome.results.findLast((result) => result.kind === 'photoshop');
+      const outcome = await boxes.run(CHANGE, { [cardOf(card)]: { bytes: card }, 'ask.json': asJson({ eyes, moves, set: asked }), ...picturesIn(pictures, other) }, signal), last = outcome.results.findLast((result) => result.kind === 'photoshop');
       if (!last) throw new Error('The box gave no file.');
       const doc = await docOf(ownOf(last.bytes)), said = notesOf(answered<string>(outcome), last.notes), why = last.notes.map((note) => IS_OLD.exec(note)?.[1]).find(Boolean), facts = listed(doc), made = facts.undrawn === null ? last.bytes : withoutOldPicture(doc.file);
       return { value: { ...facts, undrawn: facts.undrawn === null ? null : why ?? facts.undrawn, bytes: made.length, notes: said.filter((note) => !IS_OLD.test(note) && !note.startsWith('Previews show it until')) }, blocks: [made] };
