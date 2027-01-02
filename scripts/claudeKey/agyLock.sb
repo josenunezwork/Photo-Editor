@@ -1,0 +1,123 @@
+; What agy may touch on this Mac when asked for Helium (--helium agy).
+; Default-deny: everything not named here is refused (no disk writes, listening on this Mac alone,
+; no forking or starting other programs, and no reading of home, past conversations, settings,
+; Keychains, other users, /Volumes, /tmp, /etc/hosts, or /Applications).
+(version 1)
+(deny default)
+
+; Only the agy executable itself (and, for #! test stand-ins only, its exact interpreter).
+; process-fork is omitted so a sandboxed agy cannot spawn child processes.
+(allow process-exec
+  (literal (param "PROGRAM"))
+  (literal (param "INTERP_A"))
+  (literal (param "INTERP_B"))
+  (literal (param "INTERP_B_LINK")))
+
+; Safe hardware and OS sysctls only (matching desktop/python/lock.sb; kern.hostname is included because
+; macOS uname() reads it and Node/libuv aborts at module load if uname() fails with EPERM).
+(allow sysctl-read
+  (sysctl-name-prefix "hw.")
+  (sysctl-name "kern.ostype" "kern.osrelease" "kern.version" "kern.osproductversion" "kern.argmax" "kern.hostname" "vm.loadavg"))
+
+; Self-inspection and self-signaling only (matching desktop/python/lock.sb).
+(allow process-info* (target self))
+(allow signal (target self))
+
+; Outbound network only to reach HTTPS/DNS; no Unix domain sockets (except mDNSResponder), no localhost TCP.
+(allow network-outbound
+  (remote tcp "*:443")
+  (remote udp "*:53")
+  (remote tcp "*:53")
+  (remote unix-socket (literal "/private/var/run/mDNSResponder")))
+(deny network-outbound
+  (remote ip "localhost:*"))
+
+; agy is two parts that talk over this Mac: it listens there for itself, and for nobody outside.
+(allow network-bind (local ip "localhost:*"))
+(allow network-inbound (local ip "localhost:*"))
+
+; Minimal macOS system services for DNS resolution and TLS trust verification (never Keychain/SecurityServer).
+(allow mach-lookup
+  (global-name "com.apple.system.opendirectoryd.libinfo")
+  (global-name "com.apple.dnssd.service")
+  (global-name "com.apple.SystemConfiguration.DNSConfiguration")
+  (global-name "com.apple.trustd.agent"))
+
+; Metadata-only traversal along ancestor directories of allowed paths (never directory listing or file reads).
+(allow file-read-metadata
+  (literal "/")
+  (literal "/dev")
+  (literal "/etc")
+  (literal "/private")
+  (literal "/private/etc")
+  (literal "/private/var")
+  (literal "/private/var/run")
+  (literal "/tmp")
+  (literal "/var")
+  (path-ancestors (param "WORKSPACE"))
+  (path-ancestors (param "PROGRAM"))
+  (path-ancestors (param "PROGRAM_LINK"))
+  (path-ancestors (param "INTERP_A"))
+  (path-ancestors (param "INTERP_B"))
+  (path-ancestors (param "INTERP_B_LINK"))
+  (path-ancestors (param "INTERP_LIB_A"))
+  (path-ancestors (param "INTERP_LIB_B"))
+  (path-ancestors (param "INTERP_LIB_C"))
+  (path-ancestors (param "AGY_UNIFIED_SESSION"))
+  (path-ancestors (param "AGY_OAUTH_TOKEN"))
+  (path-ancestors (param "AGY_INSTALLATION_ID"))
+  (path-ancestors (param "AGY_CREDENTIAL_SCOPE")))
+
+; Minimal system runtime files for dyld, TLS roots, timezone, and DNS (never /etc/hosts or /Applications).
+(allow file-read*
+  (literal "/")
+  (literal "/dev/null")
+  (literal "/dev/zero")
+  (literal "/dev/random")
+  (literal "/dev/urandom")
+  (literal "/dev/dtracehelper")
+  (literal "/private/etc/resolv.conf")
+  (literal "/private/var/run/resolv.conf")
+  (literal "/private/var/run/mDNSResponder")
+  (literal "/private/etc/ssl/cert.pem")
+  (subpath "/private/etc/ssl/certs")
+  (subpath "/usr/lib")
+  (subpath "/usr/share")
+  (subpath "/System/Library")
+  (subpath "/System/Volumes/Preboot/Cryptexes")
+  (subpath "/private/var/db/timezone"))
+
+(allow file-map-executable
+  (subpath "/usr/lib")
+  (subpath "/System/Library")
+  (subpath "/System/Volumes/Preboot/Cryptexes")
+  (literal (param "PROGRAM"))
+  (literal (param "INTERP_A"))
+  (literal (param "INTERP_B"))
+  (subpath (param "INTERP_LIB_A"))
+  (subpath (param "INTERP_LIB_B")))
+
+; Zero persistent disk writes: only /dev/null and /dev/dtracehelper.
+(allow file-write-data
+  (literal "/dev/null")
+  (literal "/dev/dtracehelper"))
+
+; Carve-outs matching AGY_SANDBOX_ALLOWANCES in lockedAgy.ts:
+; 1. Its own empty 0o500 folder (read-only).
+(allow file-read* (subpath (param "WORKSPACE")))
+; 2. Its own program file (and, for #! test stand-ins only, its exact interpreter and runtime libs).
+(allow file-read*
+  (literal (param "PROGRAM"))
+  (literal (param "PROGRAM_LINK"))
+  (literal (param "INTERP_A"))
+  (literal (param "INTERP_B"))
+  (literal (param "INTERP_B_LINK"))
+  (subpath (param "INTERP_LIB_A"))
+  (subpath (param "INTERP_LIB_B"))
+  (subpath (param "INTERP_LIB_C")))
+; 3. Named Antigravity sign-in files only (read-only literals; never directories, conversations, settings, or Keychains).
+(allow file-read*
+  (literal (param "AGY_UNIFIED_SESSION"))
+  (literal (param "AGY_OAUTH_TOKEN"))
+  (literal (param "AGY_INSTALLATION_ID"))
+  (literal (param "AGY_CREDENTIAL_SCOPE")))
