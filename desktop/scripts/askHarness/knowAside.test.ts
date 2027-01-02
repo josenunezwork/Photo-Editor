@@ -9,11 +9,11 @@ import { expect, it } from 'vitest';
 import { bundleKnowChild, knowAside, replaceImportMeta } from './knowAside';
 import type { OnChip } from './setCuts';
 
-function writeBoxJpg(path: string, rgb: readonly [number, number, number]): void {
-  const width = 64, height = 64, data = Buffer.alloc(width * height * 4, 255);
+function writeBoxJpg(path: string, rgb: readonly [number, number, number], size = 64): void {
+  const width = size, height = size, data = Buffer.alloc(width * height * 4, 255);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
-      data.set(x > 16 && x < 48 && y > 16 && y < 48 ? rgb : [230, 230, 230], (y * width + x) * 4);
+      data.set(x > width / 4 && x < width * 3 / 4 && y > height / 4 && y < height * 3 / 4 ? rgb : [230, 230, 230], (y * width + x) * 4);
     }
   }
   writeFileSync(path, jpeg.encode({ data, width, height }, 90).data);
@@ -110,6 +110,64 @@ it('aborts cleanly during onChip without poisoning GPU for later photos or falli
     expect(second.facts.facts).not.toBeNull();
   } finally {
     aside.close();
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+it('aborts cleanly during SAM without calling byName, poisoning GPU, or inheriting parent execArgv', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'know-aside-sam-abort-'));
+  const masks = join(base, 'masks');
+  mkdirSync(masks, { recursive: true });
+  const p1 = join(base, 'p1.jpg'), p2 = join(base, 'p2.jpg');
+  writeBoxJpg(p1, [180, 40, 40], 128);
+  writeBoxJpg(p2, [40, 180, 40], 128);
+
+  let chipCalls = 0, inBoxCalls = 0, byNameCalls = 0;
+  const onChip: OnChip = async (photo) => {
+    chipCalls += 1;
+    const alpha = new Uint8Array(photo.width * photo.height);
+    // Slightly oversized box on p1 so cutOut doubts the rim and asks SAM; exact box on p2.
+    const pad = chipCalls === 1 ? 8 : 0;
+    for (let y = Math.floor(photo.height / 4) - pad; y < Math.floor(photo.height * 3 / 4) + pad; y += 1) {
+      for (let x = Math.floor(photo.width / 4) - pad; x < Math.floor(photo.width * 3 / 4) + pad; x += 1) {
+        if (x >= 0 && x < photo.width && y >= 0 && y < photo.height) alpha[y * photo.width + x] = 255;
+      }
+    }
+    return { width: photo.width, height: photo.height, alpha };
+  };
+  const sam = {
+    inBox: async (_img: unknown, _box: unknown, signal: AbortSignal) => {
+      inBoxCalls += 1;
+      if (inBoxCalls === 1) {
+        await new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason ?? new Error('aborted')), { once: true });
+        });
+      }
+      return null;
+    },
+    byName: async () => { byNameCalls += 1; return null; },
+  };
+
+  const savedArgv = [...process.execArgv];
+  process.execArgv.push('--eval', 'throw new Error("INHERITED_EXEC_ARGV")');
+  const aside = knowAside(masks, sam as never, () => undefined, onChip);
+  try {
+    const ac1 = new AbortController();
+    const first = aside.know(p1, { name: 'p1.jpg', print: 'p1-sam-abort', how: {} }, ac1.signal);
+    const deadline = Date.now() + 10_000;
+    while (inBoxCalls === 0 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(inBoxCalls).toBe(1);
+    ac1.abort(new Error('USER_STOPPED'));
+    await expect(first).rejects.toThrow('USER_STOPPED');
+    expect(byNameCalls).toBe(0);
+
+    const chipsBeforeSecond = chipCalls;
+    const second = await aside.know(p2, { name: 'p2.jpg', print: 'p2-after-sam-abort', how: {} }, new AbortController().signal);
+    expect(chipCalls).toBeGreaterThan(chipsBeforeSecond);
+    expect(second.facts.facts).not.toBeNull();
+  } finally {
+    aside.close();
+    process.execArgv.splice(0, process.execArgv.length, ...savedArgv);
     rmSync(base, { recursive: true, force: true });
   }
 });

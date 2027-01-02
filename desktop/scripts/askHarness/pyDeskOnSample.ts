@@ -64,7 +64,7 @@ print(times)`);
   } finally { if (!keep) rmSync(at, { recursive: true, force: true }); }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (!process.env.VITEST && process.argv[1] && (resolve(process.argv[1]) === fileURLToPath(import.meta.url) || /(?:^|[\\/])vite-node(?:\.m?js)?$/u.test(process.argv[1]))) {
   const { values: { check, env, keep } } = parseArgs({ args: process.argv.slice(process.argv.indexOf('--') + 1 || 2), options: { check: { type: 'boolean' }, env: { type: 'string' }, keep: { type: 'string' } } });
   console.log(JSON.stringify(await runOnSample({ check, env, keep })));
 }

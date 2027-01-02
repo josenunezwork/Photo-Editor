@@ -65,8 +65,8 @@ export async function runOneLook({ keep, plain = false }: { readonly keep?: stri
   const at = keep ? resolve(keep) : realpathSync(mkdtempSync(join(tmpdir(), 'py-desk-look-')));
   mkdirSync(at, { recursive: true });
   const photos = readdirSync(SAMPLES).filter((name) => name.endsWith('.jpg')).map((name) => join(SAMPLES, name));
-  const byWords = plain ? null : await finderByWordsHere();
   const facts = async (folder: string, ...cells: readonly string[]): Promise<Record<string, unknown>> => {
+    const byWords = plain ? null : await finderByWordsHere();
     const desk = await openPyDesk({ folder: join(at, folder), store: join(at, 'store'), photos, tools: deskTools(join(at, 'cuts'), byWords), limits: { ms: 240_000 } });
     try {
       let said: Record<string, unknown> = {};
@@ -82,7 +82,7 @@ export async function runOneLook({ keep, plain = false }: { readonly keep?: stri
   } finally { if (!keep) rmSync(at, { recursive: true, force: true }); }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (!process.env.VITEST && process.argv[1] && (resolve(process.argv[1]) === fileURLToPath(import.meta.url) || /(?:^|[\\/])vite-node(?:\.m?js)?$/u.test(process.argv[1]))) {
   const { values: { keep, plain } } = parseArgs({ args: process.argv.slice(process.argv.indexOf('--') + 1 || 2), options: { keep: { type: 'string' }, plain: { type: 'boolean' } } });
   console.log(JSON.stringify(await runOneLook({ keep, plain })));
 }

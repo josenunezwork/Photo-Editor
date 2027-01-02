@@ -11,8 +11,9 @@ export const readSetPhoto = (path: string): Pixels => { const { photo: { data, h
 
 export type ToChild =
   | { readonly ask: KnowAsk; readonly path: string; readonly hasSam: boolean; readonly hasChip?: boolean }
-  | { readonly answers: number; readonly value: unknown }
-  | { readonly chipAnswers: number; readonly mask?: ModelMask; readonly error?: string; readonly aborted?: boolean };
+  | { readonly answers: number; readonly value?: unknown; readonly aborted?: boolean }
+  | { readonly chipAnswers: number; readonly mask?: ModelMask; readonly error?: string; readonly aborted?: boolean }
+  | { readonly abort: true };
 
 export type FromChild =
   | { readonly open: true }

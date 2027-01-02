@@ -11,7 +11,7 @@ import { viewOf } from '@/lib/automation/cutTool/small';
 
 import { canTestDesk, deskEnv } from '../../pydesk/lockedPython';
 import { inTurn, type LargeModel } from '../largeModels';
-import { drawIn, drawWarm, edgeName, lacksRoom, restEdgeWorker, suits, thisMac, type Drawn, type EdgeHost } from './edgeHost';
+import { drawIn, drawWarm, edgeName, endEdgeWorker, lacksRoom, restEdgeWorker, suits, thisMac, type Drawn, type EdgeHost } from './edgeHost';
 import { helperIn } from './edgeNetworks';
 import { finerEdge, redrawn, seenAlike, stillSaid } from './finerEdge';
 
@@ -214,6 +214,19 @@ it.runIf(canTestDesk())('keeps the memory guard and cross-process lock honest ac
     // Resting the warm worker kills it and releases the cross-process lock.
     await restEdgeWorker();
     expect(isLocked()).toBe(false);
+    // Even after synchronous endEdgeWorker(), restEdgeWorker() and lacksRoom() wait until the exiting process releases its lock.
+    expect((await drawWarm(folder, { photo, mask: MASK, isOwn: false, isSettled: false }, signal))?.isSame).toBe(true);
+    expect(isLocked()).toBe(true);
+    endEdgeWorker();
+    await restEdgeWorker();
+    expect(isLocked()).toBe(false);
+    expect((await drawWarm(folder, { photo, mask: MASK, isOwn: false, isSettled: false }, signal))?.isSame).toBe(true);
+    expect(isLocked()).toBe(true);
+    let lockedWhenOthersChecked = true;
+    others.mockImplementationOnce(async () => { lockedWhenOthersChecked = isLocked(); return 0; });
+    endEdgeWorker();
+    expect(await lacksRoom(MASK.length, thisMac)).toBeNull();
+    expect(lockedWhenOthersChecked).toBe(false);
     // An early 'other' response keeps only 'outline' loaded (and locked), so 3.6 GB is not enough to keep 'strands' too.
     free = 7.5e9;
     const card = MASK.map((_, p) => (Math.abs(p % SIDE - 150) < 85 && Math.abs(Math.floor(p / SIDE) - 150) < 85 ? 255 : 0));

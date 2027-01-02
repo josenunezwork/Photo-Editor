@@ -92,7 +92,7 @@ export async function runRims({ check = false, cuts }: { readonly check?: boolea
   } finally { await desk.close(); rmSync(at, { recursive: true, force: true }); }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (!process.env.VITEST && process.argv[1] && (resolve(process.argv[1]) === fileURLToPath(import.meta.url) || /(?:^|[\\/])vite-node(?:\.m?js)?$/u.test(process.argv[1]))) {
   const { values: { check } } = parseArgs({ args: process.argv.slice(process.argv.indexOf('--') + 1 || 2), options: { check: { type: 'boolean' } } });
   for (const one of await runRims({ check })) console.log(JSON.stringify(one));
 }

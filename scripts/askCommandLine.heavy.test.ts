@@ -70,20 +70,25 @@ it.runIf(canTestBox())('look and line run in the real box, keep their record, go
         // The recipe gives the pictures of its line, and the same command makes nothing twice.
         expect([firstRun.length, firstRun]).toEqual([2, pictures('out/cream')]);
         expect([(await ask(kept)).status, pictures('out/kept')]).toEqual([0, firstRun]);
+
+        // A line that stops: nothing is made, the photo is left, and the command ends with 2.
+        // Single-photo `line` runs foundFirst (which uses the cut-out model), so it stays in this sequential chain.
+        const bad = await ask(['line', 'photo.sparkle(1)', '--in', 'photos/mug.jpg', '--out', 'out/bad']);
+        expect([bad.status, readdirSync(join(here, 'out/bad')).filter((name) => /\.jpg$/u.test(name))]).toEqual([2, []]);
+        expect((await ask(['failed', '--out', 'out/bad'])).status).toBe(2);
       })(),
       (async () => {
         // Several photos at once, as rows for a program: every line of it is JSON, and the sentences go beside.
         const all = await ask(['line', 'photos.forEach((one) => one.light(0.2))', '--in', 'photos', '--out', 'out/all', '--json']), rows = all.out.trim().split('\n').map((one) => JSON.parse(one) as { is: string; state?: string; good?: number });
         expect([all.status, rows.map(({ is, state }) => [is, state]), rows.at(-1)!.good]).toEqual([0, [['photo', 'good'], ['photo', 'good'], ['sum', undefined]], 2]);
 
-        // A line that stops: nothing is made, the photo is left, and the command ends with 2.
-        const bad = await ask(['line', 'photo.sparkle(1)', '--in', 'photos/mug.jpg', '--out', 'out/bad']);
-        expect([bad.status, readdirSync(join(here, 'out/bad')).filter((name) => /\.jpg$/u.test(name))]).toEqual([2, []]);
-        expect((await ask(['failed', '--out', 'out/bad'])).status).toBe(2);
-
         // A wish that cannot run ends with 1 and makes nothing. No way to Claude is in reach of it here: no command, no key, and nobody at a terminal.
         const wish = await ask(['--in', 'photos/mug.jpg', '--out', 'out/wish', '--say', 'brighter', '--with', 'plan'], { PATH: '/usr/bin:/bin', ANTHROPIC_API_KEY: '' });
         expect([wish.status, existsSync(join(here, 'out/wish')) ? readdirSync(join(here, 'out/wish')).filter((name) => /\.jpg$/u.test(name)) : []]).toEqual([1, []]);
+
+        // Neither check in this parallel branch invokes the cut-out model.
+        expect(existsSync(join(here, 'out/all/.ask/cuts')) ? readdirSync(join(here, 'out/all/.ask/cuts')).filter((name) => name.endsWith('.mask')) : []).toEqual([]);
+        expect(existsSync(join(here, 'out/wish/.ask/cuts')) ? readdirSync(join(here, 'out/wish/.ask/cuts')).filter((name) => name.endsWith('.mask')) : []).toEqual([]);
       })(),
     ]);
     expect(prints(join(here, 'photos'))).toEqual(photos);

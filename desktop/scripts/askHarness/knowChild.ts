@@ -13,10 +13,10 @@ import { cutterIn, type OnChip } from './setCuts';
 
 const masksFolder = process.argv.at(-1)!, tell = (said: FromChild): void => { process.send!(said); };
 /** SAM and GPU cut-outs are held once, by the runner: every child asks it there. */
-const open = new Map<number, (value: unknown) => void>();
+const open = new Map<number, { readonly resolve: (value: unknown) => void; readonly reject: (error: Error) => void }>();
 const openChip = new Map<number, { readonly resolve: (mask: ModelMask) => void; readonly reject: (error: Error) => void }>();
 let calls = 0, chipCalls = 0, activeAbort: AbortController | null = null, turnChipFailed = false;
-const back = (what: SamCall) => (...given: readonly unknown[]): Promise<unknown> => new Promise((resolve) => { open.set(calls += 1, resolve); tell({ call: calls, what, given: given.slice(0, -1) }); });
+const back = (what: SamCall) => (...given: readonly unknown[]): Promise<unknown> => new Promise((resolve, reject) => { open.set(calls += 1, { resolve, reject }); tell({ call: calls, what, given: given.slice(0, -1) }); });
 const chipBack: OnChip = (photo) => new Promise((resolve, reject) => {
   const chipCall = chipCalls += 1;
   openChip.set(chipCall, { resolve, reject });
@@ -25,7 +25,16 @@ const chipBack: OnChip = (photo) => new Promise((resolve, reject) => {
 let cutter: ReturnType<typeof cutterIn> | null = null, hasChipMode: boolean | null = null;
 process.on('disconnect', () => { cutter?.close(); process.exit(0); });
 process.on('message', (said: ToChild) => {
-  if ('answers' in said) { open.get(said.answers)?.(said.value); open.delete(said.answers); return; }
+  if ('abort' in said) { activeAbort?.abort(); return; }
+  if ('answers' in said) {
+    const waiting = open.get(said.answers);
+    open.delete(said.answers);
+    if (waiting) {
+      if (said.aborted) { activeAbort?.abort(); waiting.reject(new Error('Aborted')); }
+      else waiting.resolve(said.value);
+    }
+    return;
+  }
   if ('chipAnswers' in said) {
     const waiting = openChip.get(said.chipAnswers);
     openChip.delete(said.chipAnswers);

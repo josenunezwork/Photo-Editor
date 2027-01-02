@@ -55,6 +55,7 @@ export const NEEDS = 'a Mac with Apple’s own chip, 16 GB of memory and macOS 1
 
 /** Null where there is room. The models of this process are gone by then (largeModels.ts): what is still there is another program's. */
 export async function lacksRoom(pixels: number, host: EdgeHost): Promise<'busy' | 'full' | null> {
+  if (host === thisMac && exitingWorkers.size > 0) await restEdgeWorker();
   if (await host.others()) return 'busy';
   const loaded = host === thisMac ? warmLoaded() : 'none';
   const need = loaded !== 'none' ? PIXEL * pixels + LEFT : NETWORK + PIXEL * pixels + LEFT;
@@ -85,8 +86,10 @@ interface WarmWorker {
   waiting?: { readonly most: number; readonly done: (value: Drawn | null) => void; readonly fail: (error: Error) => void };
   beside: string;
   closed: boolean;
+  exited: boolean;
 }
 let warmWorker: WarmWorker | null = null;
+const exitingWorkers = new Set<WarmWorker>();
 const warmLoaded = (): LoadedNetworks => (warmWorker && !warmWorker.closed ? warmWorker.loaded : 'none');
 
 function holdWorker(worker: WarmWorker, isHeld: boolean): void {
@@ -101,6 +104,8 @@ function killWorker(worker: WarmWorker, reason?: Error): void {
   if (!worker.closed) {
     worker.closed = true;
     worker.loaded = 'none';
+    if (!worker.exited) exitingWorkers.add(worker);
+    holdWorker(worker, false);
     if (worker.child.pid) try { process.kill(-worker.child.pid, 'SIGKILL'); } catch { /* It is gone. */ }
   }
   const pending = worker.waiting;
@@ -109,11 +114,12 @@ function killWorker(worker: WarmWorker, reason?: Error): void {
 }
 
 export async function restEdgeWorker(): Promise<void> {
-  const worker = warmWorker;
-  if (!worker) return;
-  holdWorker(worker, true);
-  killWorker(worker);
-  await worker.gone;
+  if (warmWorker) killWorker(warmWorker);
+  while (exitingWorkers.size > 0) {
+    const pending = [...exitingWorkers];
+    for (const worker of pending) holdWorker(worker, true);
+    await Promise.all(pending.map((worker) => worker.gone));
+  }
 }
 
 export function endEdgeWorker(): void {
@@ -127,7 +133,7 @@ function openWarmWorker(folder: string): WarmWorker {
   const child = spawn('/usr/bin/sandbox-exec', ['-p', OFFLINE, join(deskEnv(), 'bin/python'), '-s', '-P', '-B', edgeRules(), helperIn(folder), folder, '--keep'], { env, stdio: 'pipe', detached: true });
   let resolveGone = (): void => undefined;
   const gone = new Promise<void>((done) => { resolveGone = done; });
-  const worker: WarmWorker = { child, folder, gone, loaded: 'none', beside: '', closed: false };
+  const worker: WarmWorker = { child, folder, gone, loaded: 'none', beside: '', closed: false, exited: false };
   const read = messageReader((message, blocks) => {
     const pending = worker.waiting;
     if (!pending) return;
@@ -141,11 +147,18 @@ function openWarmWorker(folder: string): WarmWorker {
       pending.done(answer);
     }
   }, () => worker.waiting?.most ?? 0);
+  const markGone = (error?: Error): void => {
+    worker.exited = true;
+    exitingWorkers.delete(worker);
+    holdWorker(worker, false);
+    killWorker(worker, error);
+    resolveGone();
+  };
   child.stdout.on('data', (piece: Buffer) => { try { read(piece); } catch (error) { worker.beside = String(error); killWorker(worker); } });
   child.stderr.setEncoding('utf8').on('data', (piece: string) => { worker.beside = (worker.beside + piece).slice(-2000); });
   child.stdin.on('error', () => undefined);
-  child.once('error', (error) => { holdWorker(worker, false); killWorker(worker, error); resolveGone(); });
-  child.once('close', () => { holdWorker(worker, false); killWorker(worker); resolveGone(); });
+  child.once('error', (error) => { markGone(error); });
+  child.once('close', () => { markGone(); });
   warmWorker = worker;
   return worker;
 }

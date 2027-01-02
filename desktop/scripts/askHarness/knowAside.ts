@@ -88,13 +88,23 @@ function builtChild(): Promise<string> {
 /** `made` hears by which finder each photo was cut out. `onChip`: shared GPU cut-out model in the parent, avoiding CPU WASM per worker. */
 export function knowAside(masks: string, sam: SamFinder | null = null, made: (name: string, by: string) => void = () => undefined, onChip?: OnChip): KnowAside {
   const atOnce = sideBySide(availableParallelism(), totalmem()), free: ChildProcess[] = [], all = new Set<ChildProcess>(), workers = onChip ? Math.max(atOnce.cuts, Math.min(8, availableParallelism())) : atOnce.cuts, inTurn = places(workers), cpuTurn = places(atOnce.cuts);
-  let chipActive = 0, chipFailed = false;
+  let chipActive = 0, chipFailed = false, closed = false;
   const chipIdle: (() => void)[] = [];
-  const waitChipIdle = (): Promise<void> => (chipActive === 0 ? Promise.resolve() : new Promise((done) => { chipIdle.push(done); }));
+  const waitChipIdle = (signal: AbortSignal): Promise<void> => (chipActive === 0 || signal.aborted ? Promise.resolve() : new Promise((done) => {
+    const wake = (): void => { signal.removeEventListener('abort', onAbort); done(); };
+    const onAbort = (): void => {
+      const at = chipIdle.indexOf(wake);
+      if (at >= 0) chipIdle.splice(at, 1);
+      done();
+    };
+    chipIdle.push(wake);
+    signal.addEventListener('abort', onAbort, { once: true });
+  }));
   const nodePath = [join(ROOT, 'node_modules'), process.env.NODE_PATH].filter(Boolean).join(':');
   const start = async (): Promise<ChildProcess> => {
     const script = await builtChild();
-    const child = fork(script, ['--', masks], { serialization: 'advanced', env: { ...process.env, NODE_PATH: nodePath, GIMPSHOP_OBJECT_MODEL_THREADS: '4' } });
+    if (closed) throw new Error('The process that cuts out has ended.');
+    const child = fork(script, ['--', masks], { execArgv: [], serialization: 'advanced', env: { ...process.env, NODE_PATH: nodePath, GIMPSHOP_OBJECT_MODEL_THREADS: '4' } });
     all.add(child);
     return child;
   };
@@ -105,12 +115,16 @@ export function knowAside(masks: string, sam: SamFinder | null = null, made: (na
       const cpuSlot: { release: (() => void) | null } = { release: null };
       let finished = false;
       const holdCpu = (): Promise<void> => {
-        if (cpuSlot.release) return Promise.resolve();
+        if (cpuSlot.release || signal.aborted) return Promise.resolve();
         return new Promise<void>((acquired) => {
+          let settled = false;
+          const finish = (): void => { if (!settled) { settled = true; signal.removeEventListener('abort', onAbort); acquired(); } };
+          const onAbort = (): void => { finish(); };
+          signal.addEventListener('abort', onAbort, { once: true });
           void cpuTurn(() => new Promise<void>((done) => {
-            if (finished) { done(); acquired(); return; }
+            if (finished || signal.aborted) { done(); finish(); return; }
             cpuSlot.release = done;
-            acquired();
+            finish();
           }));
         });
       };
@@ -143,8 +157,15 @@ export function knowAside(masks: string, sam: SamFinder | null = null, made: (na
               return;
             }
             if ('call' in said) {
-              const answer = (value: unknown): void => { if (child.connected) child.send({ answers: said.call, value } satisfies ToChild); };
-              waitChipIdle().then(() => (sam![said.what] as (...all: unknown[]) => Promise<unknown>)(...said.given, signal)).then(answer, () => { answer(null); });
+              const sendAnswer = (reply: ToChild): void => { if (child.connected) child.send(reply); };
+              if (signal.aborted) { sendAnswer({ answers: said.call, aborted: true }); return; }
+              void waitChipIdle(signal).then(() => {
+                if (signal.aborted) { sendAnswer({ answers: said.call, aborted: true }); return; }
+                return Promise.resolve().then(() => (sam![said.what] as (...all: unknown[]) => Promise<unknown>)(...said.given, signal)).then(
+                  (value) => { sendAnswer(signal.aborted ? { answers: said.call, aborted: true } : { answers: said.call, value }); },
+                  () => { sendAnswer(signal.aborted ? { answers: said.call, aborted: true } : { answers: said.call, value: null }); },
+                );
+              });
               return;
             }
             child.off('exit', gone); child.off('message', listen); resolve(said);
@@ -158,8 +179,11 @@ export function knowAside(masks: string, sam: SamFinder | null = null, made: (na
           signal.throwIfAborted();
         }
         const hears = hear();
+        const sendAbort = (): void => { if (child.connected) child.send({ abort: true } satisfies ToChild); };
+        signal.addEventListener('abort', sendAbort, { once: true });
         child.send({ ask, path, hasSam: sam !== null, hasChip: onChip !== undefined && !chipFailed } satisfies ToChild);
-        const said = await hears;
+        let said: Exclude<FromChild, { call: number } | { chipCall: number }>;
+        try { said = await hears; } finally { signal.removeEventListener('abort', sendAbort); }
         if (chipFailed && all.size > atOnce.cuts) { all.delete(child); child.disconnect(); } else free.push(child);
         signal.throwIfAborted();
         if (!('kept' in said)) throw new Error('why' in said ? said.why : 'The process that cuts out gave no answer.');
@@ -170,6 +194,6 @@ export function knowAside(masks: string, sam: SamFinder | null = null, made: (na
         cpuSlot.release?.();
       }
     }),
-    close: () => { for (const child of all) child.disconnect(); },
+    close: () => { closed = true; for (const child of all) child.disconnect(); },
   };
 }
