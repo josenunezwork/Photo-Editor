@@ -14,6 +14,16 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### The new Ask, after using it for real (2027-01-01)
+- The photo stands wholly above Ask's bar, however long its sentence is and however small the window.
+- After **Keep** the photo stays where it stood, with no frame around a layer. **Edit by Hand**, a tool or **Ask** brings the panels back.
+- When Ask wants you to look at a place, that place is marked on the photo. **Look Closer** goes there and **Whole Photo** goes back.
+- **Stopped** has a button that closes it. Your words go back to the box.
+- When the app closes in the middle of a wish, the start page offers your words the next time.
+- The box and the bar say the same sentence about what is sent, and it also names the pictures of the result.
+- **Return** in the box never opens the bar for a second press just because Ask is still looking. The words stay, nothing is sent, and the box says when Return sends them.
+- The blend modes called **Legacy** are now called **Classic**. Saved photos are not changed. In the Layers list, **Classic Normal** is no longer named under a layer.
+
 ### Small mends in the editor (2027-01-01)
 - In Light appearance, the area around the photo is a light gray, not a dark one. A photo on pure white still shows its edge. The squares that mean transparent, crop's shade and Ask's light around the photo are made for it too. Dark is as before.
 - When you drag a photo over the editor, the note that says what the drop will do stays until you let go or leave. Before, it went away as soon as the drag moved.

@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { AskLook } from '@/lib/automation/askFace/askFace';
 import { ASK_WAY_COPY } from '@/lib/automation/askWay/askWay';
-import { ASK_STAGE, askStageSeat, canvasFitMargins, CANVAS_SEAT_GAP } from '@/lib/shell/canvasFitInsets';
+import { ASK_STAGE, CANVAS_SEAT_GAP } from '@/lib/shell/canvasFitInsets';
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { useEditorStore } from '@/state/editorStore';
-import { FIT_MARGIN } from '@/state/slices/viewportSlice';
+import { useCanvasFitInsets } from '@/ui/canvas/hooks/useCanvasFitInsets';
 
 import { AskBefore, AskDoubt } from './AskParts';
 import { changedPlace, closeView } from './changedPlace';
@@ -23,10 +24,25 @@ const isQuiet = (): boolean => useProgramBoxWindow.getState().isQuiet;
 beforeEach(() => { useEditorStore.setState({ activeTool: 'move', selectedEffectId: null, showPanels: true }); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
-it('the photo is as large with Ask under it as without', () => {
-  const canvas = { left: 0, right: 1100, top: 0, bottom: 760 }, seat = askStageSeat(canvas, 0, [])!;
-  const { bottom, top } = canvasFitMargins({ width: 1100, height: 760, dpr: 1, fitInsets: { top: ASK_STAGE.top, bottom: seat.bottom + ASK_STAGE.height + CANVAS_SEAT_GAP, isExact: true } }, FIT_MARGIN);
-  expect(top + bottom).toBe(2 * FIT_MARGIN);
+it('the photo ends above the bar however tall the bar is, is not moved by what a press opens over it, and stays there after Keep', async () => {
+  const box = (top: number, bottom: number): DOMRect => ({ left: 0, right: 1100, width: 1100, x: 0, y: top, top, bottom, height: bottom - top, toJSON: () => null });
+  const lay = (node: Element, top: number, bottom = 748): void => { node.getBoundingClientRect = () => box(top, bottom); node.getClientRects = () => [box(top, bottom)] as never; };
+  const at = { current: null as HTMLElement | null }, room = (): number => useEditorStore.getState().canvasSize.fitInsets?.bottom ?? 0;
+  const Canvas = ({ bar, opened = false }: { readonly bar: number | null; readonly opened?: boolean }) => {
+    useCanvasFitInsets(at);
+    return <div ref={(node) => { at.current = node; if (node) lay(node, 0, 760); }}><button data-ask-by-hand="true" type="button" />{bar === null ? null
+      : <section data-ask-draft-bar="true" data-ask-stage-bar="true" ref={node => node && lay(node, bar - (opened ? 200 : 0))}>{opened ? <div data-ask-beside="true" ref={node => node && lay(node, bar - 200, bar)} /> : null}<div ref={node => node && lay(node, bar)} /></section>}</div>;
+  };
+  useEditorStore.setState({ viewportFollowsCanvas: false });
+  const { rerender } = render(<Canvas bar={690} />);
+  await waitFor(() => { expect(room()).toBe(12 + ASK_STAGE.height + CANVAS_SEAT_GAP); });
+  const frames = async (next: ReactElement): Promise<void> => { rerender(next); window.dispatchEvent(new Event('resize')); await act(async () => { await new Promise((done) => { setTimeout(done, 60); }); }); };
+  await frames(<Canvas bar={600} />);
+  expect(room()).toBe(760 - 600 + CANVAS_SEAT_GAP);
+  await frames(<Canvas bar={690} opened />);
+  expect(room()).toBe(760 - 600 + CANVAS_SEAT_GAP);
+  await frames(<Canvas bar={null} />);
+  expect(room()).toBe(760 - 600 + CANVAS_SEAT_GAP);
 });
 
 it('lights a place only where something small changed', () => {

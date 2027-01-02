@@ -255,6 +255,7 @@ import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documen
 import { useLibraryStore } from '@/state/libraryStore';
 import { isCompositeChannelView, type MaskFill } from '@/model/EditorValueTypes';
 import { useAsksForModel } from '@/lib/shell/modelQuestion';
+import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
 import { documentIsBeingWritten, documentShowsUnsaved, documentTabHasUnsavedWork, noteStoredVersion, recordDocumentWriting, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { canSaveCurrentDocumentInHub, saveCurrentDocument, saveLinkedProjectDocument, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
@@ -577,6 +578,7 @@ const ToolHintLazy = lazy(async () => {
 });
 const loadCreativeStudioCanvasArtifacts = () => import('./creativeStudio/creativeStudioCanvasArtifacts');
 
+const NO_IDS: readonly string[] = [];
 const NEW_DOCUMENT_COMMAND_ID = 'editor.file.new';
 
 type FilePickerMode = 'open' | 'place';
@@ -3508,6 +3510,8 @@ export function CanvasView() {
       drawSizeChip(context, size, (box) => sizeLabelPlacement(corners, box, canvasBox, avoid));
     };
 
+    /** While Ask has the stage, the photo stands there without frames. */
+    const framedIds = () => (useProgramBoxWindow.getState().isQuiet && activeTool === 'move' ? NO_IDS : useEditorStore.getState().selectedLayerIds);
     const madeInHand = (shown = document) => (madeFrameOffered ? madeFrame(shown, activeTool, idsToFrame(document, shown, useEditorStore.getState().selectedLayerIds), viewport.zoom) : null);
 
     const drawPixelGrid = () => {
@@ -3595,7 +3599,7 @@ export function CanvasView() {
         moveMarks: moveRef.current?.marks ?? textMoveMarks(),
         frameTarget: photoFrameTarget(),
         moveHover: readPointedLayerRow() ?? (activeTool === 'move' ? moveHoverRef.current : null),
-        moveSelection: activeTool === 'move' || activeTool === 'transform' || madeFrameOffered ? useEditorStore.getState().selectedLayerIds : null,
+        moveSelection: activeTool === 'move' || activeTool === 'transform' || madeFrameOffered ? framedIds() : null,
         pressBlocked: pressBlockedRef.current,
         // Under Caps Lock the crosshair stands in for the ring, which still answers a new size.
         brushRingHidden: brushRingHiddenRef.current || (preciseCursorOn() && brushAnswerLevel === 0),
@@ -3891,7 +3895,7 @@ export function CanvasView() {
           drawSnapGaps(context, toScreen, marks.gaps, canvasInk);
           drawPointReadout(marks.text, toScreen(marks.pointer));
         } else {
-          const selectedLayerIds = idsToFrame(document, framed, useEditorStore.getState().selectedLayerIds);
+          const selectedLayerIds = idsToFrame(document, framed, framedIds());
           const hovered = liveSignature.moveHover;
           drawMoveOutlines(context, toScreen, outlinesOf(framed, selectedLayerIds), canvasInk);
           if (hovered && !selectedLayerIds.includes(hovered)) drawMoveOutlines(context, toScreen, outlinesOf(framed, [hovered]), canvasInk, { hover: true });
