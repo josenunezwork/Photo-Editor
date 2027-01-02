@@ -72,7 +72,7 @@ function startStderrCollector(): { readonly records: unknown[]; readonly onLine:
   const records: unknown[] = [];
   const pending = new Map<string, string[]>();
   const onLine = (line: string) => {
-    const match = /^__R:(\d+):(\d+):(\d+):([0-9a-f]*)$/.exec(line.trim());
+    const match = /^__R:(\d+-\d+):(\d+):(\d+):([0-9a-f]*)$/.exec(line.trim());
     if (!match) return;
     const [, id, idxStr, totalStr, chunk] = match;
     const idx = Number(idxStr);
@@ -103,7 +103,7 @@ const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\\n');
 let __rid = 0;
 const reportStderr = (obj) => {
   const hex = Buffer.from(JSON.stringify(obj), 'utf8').toString('hex');
-  const id = ++__rid;
+  const id = process.pid + '-' + (++__rid);
   const size = 180;
   const total = Math.max(1, Math.ceil(hex.length / size));
   for (let i = 0; i < total; i++) {
