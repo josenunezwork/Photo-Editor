@@ -17,6 +17,7 @@ import { createBlankDocument, type Document } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { cpuBudgetMs } from '@/test/cpuBudget';
 import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 
 const fake = vi.hoisted(() => ({ /** Whose sign-in or key writes; which model each program was asked of; and what stops one. */ writer: 'claude', paidBy: 'plan' as 'plan' | 'billed' | undefined, who: [] as string[], stops: null as ((who: string) => Error | null) | null, can: { ask: true, paint: true, say: '' }, says: [] as string[], sent: [] as string[], /** How many pictures went with each. */ given: [] as number[], folders: [] as (readonly string[])[], eyes: null as unknown, desk: null as unknown, paint: null as unknown, open: null as unknown, drafts: [] as unknown[][], /** Wishes are written as lines. */ inLines: false, /** The one that the app speaks, and what the box was told of each program. */ front: 3 as 3 | 4, ran: [] as (readonly [program: string, front: unknown])[], /** What the wish left open, as the box was told of it. */ left: [] as unknown[], turns: [] as unknown[], /** The program lays its picture as a layer, in this way. */ mixes: null as string | null, /** The cut-out model is on this Mac. */ isHere: true, /** The app's engine, and what the person chose to draw with. */ engine: 'ready', chosen: 'none', fetched: 0, cut: null as unknown }));
@@ -58,7 +59,7 @@ const events: AskFaceEvent[] = [], send = (event: AskFaceEvent): void => { event
 const of = <K extends AskFaceEvent['kind']>(kind: K): Extract<AskFaceEvent, { kind: K }>[] => events.filter((one): one is Extract<AskFaceEvent, { kind: K }> => one.kind === kind && !(one.kind === 'did' && (one.isEarly || one.lines.length === 0)));
 /** What lay there while somebody still looked at it; null where it was taken away again. */
 const early = (): (readonly string[] | null)[] => events.flatMap((one) => (one.kind !== 'did' ? [] : one.isEarly ? [one.lines] : one.lines.length === 0 ? [null] : []));
-const until = (kind: AskFaceEvent['kind'], count = 1): Promise<void> => vi.waitFor(() => { expect(of(kind).length).toBeGreaterThanOrEqual(count); }, { timeout: 4000 });
+const until = (kind: AskFaceEvent['kind'], count = 1): Promise<void> => vi.waitFor(() => { expect(of(kind).length).toBeGreaterThanOrEqual(count); }, { timeout: cpuBudgetMs(4000) });
 let work: AskRoadRun | null = null;
 /** From the words to the plan, over files or, without any, over the open photo. */
 async function begun(files: readonly File[] | null, pictures = true, words = 'Take the hand away'): Promise<string> {
@@ -421,7 +422,7 @@ it('sends what the person says about a photo aside for that photo, and says so w
   work!.agree(0.5);
   await vi.waitFor(() => { expect(paint).toHaveBeenCalledTimes(1); });
   useDocumentTabsStore.setState({ tabs: [createEmptyDocumentTab('other')] });
-  await vi.waitFor(() => { expect(offered().slice(0, 2)).toEqual([1, CLOSED]); }, { timeout: 4000 });
+  await vi.waitFor(() => { expect(offered().slice(0, 2)).toEqual([1, CLOSED]); }, { timeout: cpuBudgetMs(4000) });
 });
 
 it('a paid drawing in a layer that mixes in its own way stays as a file, too', async () => {

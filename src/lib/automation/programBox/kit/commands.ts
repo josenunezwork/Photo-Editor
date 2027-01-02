@@ -8,7 +8,7 @@ import type { CountedAs } from '@/lib/automation/programBox/seenUnit';
 import { CAREFUL } from '@/lib/automation/programBox/seenWords';
 import { noWords, textOf } from '@/lib/automation/programBox/wordFiles';
 
-import { Doc } from './kit';
+import { Doc, neverPainted } from './kit';
 import { groupDoubles, smallCopyOf, type SmallCopy } from './doubles';
 import { isCutShort } from './finished';
 import { checkNames, findName, giveResult, movesOf, quoted, waitable, type KitFolder, type KitResult } from './folder';
@@ -68,7 +68,7 @@ import { recipeNames, type RecipeNames } from './recipeNames';
 import { isPlanName, planResult, TABLE_FILE, tableIn } from './setPlan';
 import { partIn, PART_FILE } from './variantChunks';
 import { variants, type VariantsHow } from './variants';
-import { dpiOn, laidOn, rememberVariant, variantOf } from './whole';
+import { dpiOn, laidOn, openOn, rememberVariant, variantOf } from './whole';
 import { showCameOut, showGiven, type CameOutRow, type FolderRow } from './looks';
 import * as records from './records';
 import * as own from './ownPlaces';
@@ -109,7 +109,7 @@ function waitedFor<T>(work: Promise<T>, call: string, hear: () => void): Promise
 
 const PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
 
-export interface Answer { readonly did: 'done' | 'ask' | 'refuse'; readonly say: string; readonly value: unknown }
+export interface Answer { readonly did: 'done' | 'ask' | 'refuse'; readonly say: string; readonly value: unknown; readonly missing?: readonly string[] }
 
 /** `px` where nobody handed the deep floor in: it is there, and says so whatever is asked of it. */
 const NO_PX = new Proxy(Object.freeze({}), { get(own, name, whom) { if (typeof name !== 'string' || name === 'then' || name === 'toJSON') return Reflect.get(own, name, whom) as unknown; throw new Error(`px is not loaded here, so px.${name} cannot run. Code of your own does it on the pixels: photo.own((picture, mask) => picture), or photo.change((r, g, b, a, x, y) => [r, g, b, a]) for each pixel.`); } }) as PixelKit;
@@ -184,7 +184,7 @@ export function makeCommands(its: KitFolder, { desk: isDesk = true, front = 3, i
   const openFile = async (path?: string): Promise<Doc> => {
     if (path === undefined) return openPicture();
     const given = await read(path);
-    if (!(given instanceof Uint8Array)) { const doc = newFile(given); doc.add(given, { name: 'Background' }); return doc; }
+    if (!(given instanceof Uint8Array)) { const doc = newFile(given); doc.add(given, { name: 'Background', empty: true }); return doc; }
     if (!PHOTOSHOP.test(path)) throw new Error(`“${path}” is no picture. Read words with await readText(path).`);
     if (!startsAsPhotoshopFile(given)) throw new Error(`“${path}” is no Photoshop file, whatever its name says.`);
     const doc = new Doc(splitPsd(given), path, folder).knowOld();
@@ -220,7 +220,7 @@ export function makeCommands(its: KitFolder, { desk: isDesk = true, front = 3, i
     if (!data.length) throw new Error('This picture is empty: there is nothing to save.');
     if (quality !== undefined) inRange(quality, 1, 100, 'quality', '90 is good, 60 is small.');
     if (/\.jpe?g$/iu.test(path)) for (let at = 0; at < bytes.length; at += 4) { if (bytes[at + 3] === 255) continue; const a = bytes[at + 3]! / 255; for (let channel = 0; channel < 3; channel += 1) bytes[at + channel] = 255 - (255 - bytes[at + channel]!) * a; bytes[at + 3] = 255; }
-    giveResult(folder, { kind: 'picture', name: path, width, height, quality: quality === undefined ? null : Math.round(quality), ...laidOn(picture), ...dpiOn(picture), ...variantOf(picture), bytes }, PICTURE, 'savePicture writes .png, .jpg, .webp or .tif. For layers use doc.saveCopy(path).');
+    giveResult(folder, { kind: 'picture', name: path, width, height, quality: quality === undefined ? null : Math.round(quality), ...laidOn(picture), ...dpiOn(picture), ...openOn(picture), ...variantOf(picture), bytes }, PICTURE, 'savePicture writes .png, .jpg, .webp or .tif. For layers use doc.saveCopy(path).');
     for (const sign of standingSignsOf(picture)) folder.print(`${CAREFUL}in ${path} ${sign}`);
     return waitable(folder, undefined);
   };
@@ -454,7 +454,7 @@ export function makeCommands(its: KitFolder, { desk: isDesk = true, front = 3, i
   };
   const scope = front === 3 ? all : inScope();
   return {
-    said: () => { checkNames(folder); return said ?? (toSay.length && (!onDesk || isDesk4) ? { did: 'done', say: [...new Set(toSay)].join(' ').slice(0, 2000), value: null } : null); },
+    said: () => { checkNames(folder); const end: Answer | null = said ?? (toSay.length && (!onDesk || isDesk4) ? { did: 'done', say: [...new Set(toSay)].join(' ').slice(0, 2000), value: null } : null); return end && { ...end, ...neverPainted(folder) }; },
     unfinished, runLines: (back) => spoken(front, async () => {
       for (let n = 0; n < layering.length; n += 1) await Promise.allSettled([layering[n]]);
       const its = isDesk4 && !hasResult() ? back : undefined, isLine = await lines.end(() => folder.results.length > 0, its);

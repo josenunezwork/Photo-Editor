@@ -48,7 +48,8 @@ function stands({ projectId, step }: Press, { addedId, how, photo }: Kept): bool
   // A step can go back photo by photo, and an Undo can leave some where they are.
   const still = step.kept?.still?.();
   if (how.is === 'version') return still && !(still instanceof Promise) ? still.includes(photo!.id) : !projectChangeUndone(step);
-  if (addedId !== undefined) return still && !(still instanceof Promise) ? still.includes(addedId) : !projectChangeUndone(step) || photoNow(projectId, addedId) !== undefined;
+  // A new photo is kept while it lies in the project: one that somebody worked on since stays there when the step goes back, and the step hears of one that is taken out only after the project did.
+  if (addedId !== undefined && useLibraryStore.getState().projects.some(({ id }) => id === projectId)) return photoNow(projectId, addedId) !== undefined;
   return !projectChangeUndone(step);
 }
 const whose = (one: Kept): unknown => (one.how.is === 'version' ? one.photo!.id : one);

@@ -38,6 +38,7 @@ import {
 import type { DocumentMutationOptions } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
+import type { ProjectChangeUndo } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
 import { recordProjectDocumentCommit } from '@/ui/projects/projectDocumentLinkage';
 import { followProjectPhotos } from '@/ui/projects/openPhotoFollowsProject';
@@ -230,6 +231,12 @@ export function tellAskProject({ projectCreatedAt, projectId }: Pick<StoredAskSe
   const key = askProjectConversationKey(projectId, projectCreatedAt);
   writeAskProjectConversation(key, retainAskSetActionReply(readAskProjectConversation(key), id, words));
 }
+/** A new photo of a Keep goes out of the project again, unless somebody worked on it since. Undo of a Keep has no Redo, so nothing holds its pixels for one. */
+async function takeOutAdded({ projectCreatedAt: createdAt, projectId }: StoredAskSetKeepBatch, { addedMark, refId }: StoredAskSetKeepEntry): Promise<ProjectChangeUndo> {
+  const out = await useLibraryStore.getState().undoProjectChange({ projectId, createdAt, field: 'added', changes: [{ id: refId, before: null, after: addedMark ?? '' }] });
+  out.step?.takenOut?.letGo();
+  return out;
+}
 /**
  * Undoes a persisted Keep All batch after the live set (or project) was closed and reopened.
  * Uses the exact same project revert path (`planAskSetProjectRevert`) as live Undo; any photo edited since
@@ -310,6 +317,11 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
         removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId);
       } else if (unsaved.has(entry.refId)) {
         leftAlone.push({ name, reason: 'unsaved-open' });
+      } else if (entry.kind === 'added') {
+        const out = await takeOutAdded(batch, entry).catch(() => null);
+        if (out?.restored) undoneCount += 1;
+        else leftAlone.push({ name, reason: !out ? 'failed' : out.staysNewest ? 'busy' : 'changed' });
+        if (out && !out.staysNewest) removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId);
       } else {
         let receipt: NonNullable<AskSetUndoReceipt['projectRestore']> | null = null;
         if (entry.kind === 'version' && entry.archivedVersionId) {

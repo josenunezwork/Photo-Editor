@@ -531,7 +531,7 @@ export function deskRoad(handOver: DeskHandOver | null): AskRoad {
       const { given, pictures } = found, way: AskWay = isByKey(writer) ? 'key' : 'plan', pays: Pays = way === 'key' ? way : writer.paidBy === 'plan' ? writer.paidBy : unlessPlan(writer.paidBy), who = COPY.who[pays === 'plan' ? pays : 'other'];
       seen = { given, handOver, isFiles: files !== null, way, pays };
       return {
-        pays: pays === 'key' ? ASK_WAY_COPY.keyFirst(DESK_PRICE) : pays === 'plan' ? ASK_WAY_COPY.planFirst : SIGN_IN_COPY.first[pays], pictures, needsPictures: true, line: [deskSendsLine(given), ASK_WAY_COPY.most[pays]].join(' '), whichOne: COPY.whichOne,
+        pays: pays === 'key' ? ASK_WAY_COPY.keyFirst(DESK_PRICE) : pays === 'plan' ? ASK_WAY_COPY.planFirst : SIGN_IN_COPY.first[pays], pictures, needsPictures: true, line: () => [deskSendsLine(given), ASK_WAY_COPY.most[pays]].join(' '), whichOne: COPY.whichOne,
         short: () => `${deskSendsShort(given)} ${who}`, full: () => [deskSendsFull(given), who, ...(pays === 'key' ? [] : [addedBy('claude')!, pays === 'plan' ? SIGN_IN_COPY.pastPlan : SIGN_IN_COPY.pays[pays]])].join('\n'),
         text: ({ words }) => [...given.photos.map(({ name }) => name), ...(given.lists ?? []).map(({ name, words: inList }) => `${name}:\n${inList}`), ...(given.layers ?? []).map(({ name, words: inLayer }) => (inLayer ? `${name}: ${inLayer}` : name)), words].join('\n\n'),
       };

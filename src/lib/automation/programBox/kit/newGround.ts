@@ -28,7 +28,7 @@ export function newGround(newFile: (size: { width: number; height: number }) => 
   doc.add(fill(width, height, color), { name: 'Ground' });
   const anew = isSetAnew(leftOpen, open) && clear === undefined ? setAnew(here, light ? all.map((one) => withoutRoomLight(here, one) ?? one) : all) : null;
   /** All to one side: they stood in one light. */
-  const castNew = (standing: readonly Named[]): void => { const toRight = awayFrom(lightOver(standing).side, on || 'floor'); for (const one of standing) { const under = diesOut(shadow(one, { on: on || 'floor', toRight }), one, { width, height }, on || 'floor'); doc.add(under, { name: under.name }); } };
+  const castNew = (standing: readonly Named[]): void => { const toRight = awayFrom(lightOver(standing).side, on || 'floor'); for (const one of standing) { const under = diesOut(shadow(one, { on: on || 'floor', toRight }), one, { width, height }, on || 'floor'); doc.add(under, { name: under.name, empty: true }); } };
   if (anew) {
     if (on !== false) castNew(anew);
     for (const one of anew) doc.add(one, { name: one.name ?? 'Thing' });
@@ -38,7 +38,7 @@ export function newGround(newFile: (size: { width: number; height: number }) => 
   const standing = all.filter((one) => on === 'wall' || !one.cutOff?.includes('bottom'));
   if (on !== false && standing.length) {
     const own = on !== undefined ? null : standing.length < all.length || !standing.every((one) => liesInPhoto(here, one, 2)) ? { why: 'it does not stand as it stood in the photo' } : ownShadow(here, all);
-    if (own && 'shadow' in own) { doc.add(diesOut(own.shadow, all, { width, height }), { name: own.shadow.name }); tell('newGround: the shadow is the photo’s own. {on: \'floor\'} casts a new one in its place, {on: false} leaves it out.', true); }
+    if (own && 'shadow' in own) { doc.add(diesOut(own.shadow, all, { width, height }), { name: own.shadow.name, empty: true }); tell('newGround: the shadow is the photo’s own. {on: \'floor\'} casts a new one in its place, {on: false} leaves it out.', true); }
     else { castNew(standing); if (own) tell(`newGround: the shadow is a new one, not the photo’s: ${own.why}.`); }
   }
   let opened = 0;

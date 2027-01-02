@@ -18,6 +18,8 @@ import { usedUpWords } from '@/lib/automation/askWay/usedUp';
 import { askConnected, consentToWrite, nextOf, priceOfPress, programWriters, purseOf, writeProgram, WriterError, type ProgramWriter, type WishAllowance, type WriterTrouble, type WrittenProgram } from '@/lib/automation/program/writeProgram';
 import { SIGN_IN_COPY, unlessPlan } from '@/lib/automation/askWay/signIn';
 import { gearOf } from '@/lib/automation/program/writerGears';
+import { withoutEmpty } from '@/lib/automation/programBox/emptyLayers';
+import { withoutHelpers } from '@/lib/automation/programBox/helperFiles';
 import { isList, namesOf, sourcesOf } from '@/lib/automation/programBox/manyNames';
 import { isFull, ProgramBoxError, type BoxStart, type Front, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxPort, ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
@@ -170,10 +172,10 @@ export function programRoad(actions: CanvasActions): AskRoad {
       const atDesk = photos ? await road!.deskTextOf(photos, page, mine.stay) : () => null;
       if (signal.aborted) return null;
       const { leastEdge = null } = (photos ?? mine).look, isWhole = hasEyes ? leastEdge !== null && leastEdge <= road!.MOST_EDGE : look.isWhole === true;
-      const pays = paysFor(writer, photos !== null, hasEyes), who = [...new Set([plainName(writer), ...(hasEyes ? [road!.LOOKER] : [])])].join(' and '), given = files?.filter(({ name }) => !isList(name)).length ?? 0, lists = (files?.length ?? 0) - given;
+      const pays = paysFor(writer, photos !== null, hasEyes), who = (pictures: boolean): string => [...new Set([plainName(writer), ...(hasEyes && (pictures || shown.length === 0) ? [road!.LOOKER] : [])])].join(' and '), given = files?.filter(({ name }) => !isList(name)).length ?? 0, lists = (files?.length ?? 0) - given;
       const ofWhat = shown.length === 0 ? null : files ? COPY.ofFiles(given, over!.filter(({ name }) => !isList(name)).length) : photos?.beside ? COPY.ofBoth : COPY.ofOpen;
       return {
-        ...(writer.kind === 'local' ? {} : { line: COPY.line(who, ['your words', ...(lists > 0 ? [lists > 1 ? 'your lists' : 'your list'] : []), ...namesSent(files, photos?.beside !== undefined)], ofWhat, pays.pays === ASK_WAY_COPY.planFirst ? COPY.onPlan : pays.pays && `${pays.pays}.`) }),
+        ...(writer.kind === 'local' ? {} : { line: (pictures: boolean) => COPY.line(who(pictures), ['your words', ...(lists > 0 ? [lists > 1 ? 'your lists' : 'your list'] : []), ...namesSent(files, photos?.beside !== undefined)], pictures ? ofWhat : null, pays.pays === ASK_WAY_COPY.planFirst ? COPY.onPlan : pays.pays && `${pays.pays}.`) }),
         short: pictures => COPY.short(plainName(writer), pictures ? shown.length : 0, files?.filter(({ name }) => isList(name)).length ?? 0, hasEyes && (pictures || shown.length === 0) ? road!.LOOKER : null, !files, namesSent(files, photos?.beside !== undefined)), pictures: shown.map(({ jpeg }) => jpeg), ...pays, ...(photos?.beside ? { needsPictures: true } : {}),
         full: pictures => [sentWords(writer, over, pictures ? shown.length : 0, pictures && isWhole, photos && pictures ? 'always' : undefined, photos?.canPaint && pictures ? photos.by ?? true : false, photos?.beside !== undefined).replace('If the program has to look closer, has a mistake, or its result looks wrong to the app', 'If it has to look closer, makes a mistake, or its result looks wrong'), ...(mine.isPlan && writer.id !== 'claude' && hasEyes ? [SIGN_IN_COPY.pastPlan] : []), ...(look.isMarked ? [COPY.marked] : []), ...(hasEyes && (pictures || shown.length === 0) ? [road!.photoSends(photos, files, shown.length > 0, look.isMarked !== true, isByKey(writer) ? 'key' : mine.isPlan ? 'plan' : unlessPlan(claude?.paidBy), mine.stay !== null && look.isMarked !== true), ...(files && firstThree(files) ? [COPY.threeSeen] : [])] : []), ...new Set([addedBy(writer.id), hasEyes && !isByKey(writer) ? addedBy('claude') : null].flatMap((one) => one ?? []))].join('\n'),
         text: wish => (wish.pictures ? atDesk(photos ? road!.withPlaceLeft(taskFor(mine, wish, []), photos, files) : taskFor(mine, wish, []), wish.words) : null) ?? `${writer.id === 'claude' || isByKey(writer) ? `${WRITER_SYSTEM}\n\n` : ''}${promptFor(photos && wish.pictures ? road!.photoPage(page, photos.canPaint) : page, photos && wish.pictures ? road!.withNumbersTold(road!.withPlaceLeft(taskFor(mine, wish, []), photos, files), files) : taskFor(mine, wish, []), [], PROGRAMS_FOR_A_WISH)}`,
@@ -411,13 +413,19 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     const paid = (usd: number): void => { if (consent) consent.allowance.spentUsd += usd; onKeySpent(usd); };
     const looks = consent && byKey && getPlatformHost().askWay ? looksByKey(getPlatformHost().askWay!, purseOf(consent, paid)) : undefined, tells = mends ? besideTheOthers(mends) : send, says = programLive(tells, { who: isWish ? plainName(writer) : null, files: (mends?.base.over ?? over)?.map(({ name }) => name) ?? null, allFiles: isFirstThree ? wish.files!.length : null });
     live = says; takesKey = false;
+    /** The programs of this turn; the road may run one again for its next step. Only the first with an empty layer goes back for it, and never the last. */
+    const ran = new Set<string>();
+    let emptyIn: string | null = null;
     const run = async (text: string, tools?: ProgramBoxTools, kept?: Parameters<PhotoJob['run']>[2], front?: Front, leftOpen?: BoxStart['leftOpen']): Promise<ProgramBoxOutcome> => {
       isStillOpen();
       // Its layers are read while it runs, and only those of the photo in front can be.
       if (!over && (!photos?.flat || document!.layers.length > 1)) await inFront();
       was.program = text;
+      const mayMend = isWish && ran.add(text).size < PROGRAMS_FOR_A_WISH && (emptyIn ?? text) === text;
       // With the photo tools a run may have been handed stand-ins: only what the road calls finished is.
-      try { const ran = await runProgramOver({ port, program: text, front, leftOpen, over, document, record: was.record, ...(over ? {} : { inFront }), finished: tools ? new FinishedFiles() : was.finished, live: () => (signal.aborted ? null : says), isWish, signal, photos: tools ? { tools, flat: photos?.flat ?? null, ...(photos?.beside ? { beside: photos.beside.name } : {}), photo: desk!.photo, ...(kept ? { desk: kept } : {}) } : null }); says.ran(ran); return ran; } catch (error) { says.ran(null); throw error; }
+      try { const wished = [wish.words, ...said.map(one => one.said)].join('\n'), outcome = withoutHelpers(await runProgramOver({ port, program: text, front, leftOpen, over, document, record: was.record, ...(over ? {} : { inFront }), finished: tools ? new FinishedFiles() : was.finished, live: () => (signal.aborted ? null : says), isWish, signal, photos: tools ? { tools, flat: photos?.flat ?? null, ...(photos?.beside ? { beside: photos.beside.name } : {}), photo: desk!.photo, ...(kept ? { desk: kept } : {}) } : null }), wished, [...(over ?? []).map(({ name }) => name), ...(document ? [document.name] : [])]);
+        if (mayMend && outcome.answer?.missing) emptyIn = text;
+        const settled = withoutEmpty(outcome, wished, mayMend); says.ran(settled); return settled; } catch (error) { says.ran(null); throw error; }
     };
     try {
       if (isWish && !ai && !byKey) throw new WriterError('failed');

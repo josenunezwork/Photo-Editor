@@ -26,7 +26,7 @@ import type { AskAhead } from '@/ui/canvas/ask-face-lazy/askAhead';
 import type { HomeProject } from '@/ui/canvas/ask-face-lazy/projectFiles';
 import { isExplicitImageEngineRequest, isTakenOutByClick } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { pressTime } from '@/ui/automation/agentRun/creative/partner/askPress';
-import { carryAskReference, stageAskReference, takeAskReference, useStagedAskReference, type AskReferenceAttachment } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
+import { carryAskReference, stageAskReference, takeAskReference, useStagedAskReference, withdrawAskReference, type AskReferenceAttachment } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { hasNamedLayerAskOffer } from '@/ui/automation/agentRun/creative/partner/useAskToolOffer';
 import { readWishHere, type WishHere } from '@/ui/automation/agentRun/creative/partner/wholeWishHere';
 
@@ -159,6 +159,8 @@ export function useNewAskDoor(panel: PanelNow) {
     const timer = setTimeout(() => { hasLooked.current = true; void look().catch(() => { if (!stop.signal.aborted) setLooked({ of, added, ahead: null }); }); }, hasLooked.current ? LATER_MS : 0);
     return () => { clearTimeout(timer); stop.abort(); };
   }, [actions, added, isNew, of, visits]);
+  /** Nothing went: the words stay, and their image with them. */
+  const waits = (text: string): undefined => { withdrawAskReference(photo, text); return undefined; };
   const files = async (): Promise<readonly File[] | null> => (await import('@/ui/canvas/ask-face-lazy/projectFiles')).projectFiles(photosOfProject(), home());
 
   /** The image that goes with these words leaves the box. By Look First they were not sent from it, so it is handed over here. */
@@ -178,15 +180,17 @@ export function useNewAskDoor(panel: PanelNow) {
       const isEarly = early !== '' && early === text.trim();
       return isCurrent && looked.ahead ? <>{part}{looked.ahead.says} {isEarly ? `${COPY.nowItGoes} ` : ''}<button className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => { open(text, looked.ahead!.files); }} title={COPY.firstSays} type="button">{COPY.first}</button></> : isEarly ? `${COPY.looking}. ${COPY.notYet}` : COPY.looking;
     },
+    /** What the line above says of the added image. */
+    image: (): 'ask' | 'ask-unsaid' => (!isBarBusy && !isNew && actions && added && isCurrent && looked.ahead ? 'ask' : 'ask-unsaid'),
     /** The press. It sends once the box has said who gets what of this very photo or these very photos; while the box still looks, the words stay in it and nothing goes. What the box cannot say, the bar does, and its own Ask button sends. While the bar has work they stay in the box. */
     take: (text: string, how: 'new' | 'wait') => {
-      if (how === 'wait') { panel.say(COPY.busy); return undefined; }
+      if (how === 'wait') { panel.say(COPY.busy); return waits(text); }
       panel.say(null);
       const said = named.current, now = photo !== null ? useEditorStore.getState().document : printOf(photosOfProject());
       // A press from before the line stood there, held back until now, has read nothing. Nor has a second tap that was meant for the first one.
-      if (said?.ahead && text.trim() === box.trim() && pressTime() - saidSince.current < (early === text.trim() ? READ_MS : 0)) { setEarly(text.trim()); return undefined; }
+      if (said?.ahead && text.trim() === box.trim() && pressTime() - saidSince.current < (early === text.trim() ? READ_MS : 0)) { setEarly(text.trim()); return waits(text); }
       if (said?.ahead && said.of === now && said.added === added && text.trim() === box.trim() && !useProgramBoxWindow.getState().isNew) { open(text, said.ahead.files, said.ahead.begin(text.trim())); return { code: 'accepted' as const }; }
-      if (goes && !isCurrent && !isNew && actions && text.trim() === box.trim()) { setEarly(text.trim()); return undefined; }
+      if (goes && !isCurrent && !isNew && actions && text.trim() === box.trim()) { setEarly(text.trim()); return waits(text); }
       if (photo !== null) open(text, null); else {
         const page = pageNow();
         // Gone to another page while they were read: the words stay in the box they were written in.

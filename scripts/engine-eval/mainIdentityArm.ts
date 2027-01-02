@@ -2,7 +2,6 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { compileMethodV6ToRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
@@ -33,7 +32,6 @@ export interface IdentityArm {
 const [prepared, registered, photos, fixtures, image, context, output, physics, samV2, mode, cache,
   concurrencyArg, catalogueArg, recordedReplies, truthArg] = process.argv.slice(2) as
   [string, string, string, string, string, string, string, string?, string?, ('landing' | 'full')?, string?, string?, string?, string?, string?];
-const trackedLive = new URL('../generalImageWorker/__fixtures__/overlay-structure/', import.meta.url);
 // These source-grid digests bind the offline inputs to the retained captures. The eval task boxes
 // seed classical grounding here because the live planner and its SAM calls cannot run in this check.
 const retainedSourceSha256: Readonly<Record<string, string>> = {
@@ -55,8 +53,7 @@ const retainedSourceSha256: Readonly<Record<string, string>> = {
 const useRetainedPng = /^(T[3-5]|R12)-/;
 function retainedPath(id: string, path: string) {
   if (!useRetainedPng.test(id)) return join(photos, 'smb', path);
-  return id.startsWith('R12-') ? fileURLToPath(new URL('measured-recovery/R12-source.png', trackedLive))
-    : fileURLToPath(new URL(`${id}/source.png`, trackedLive));
+  return join(photos, 'overlay-structure', id.startsWith('R12-') ? 'measured-recovery/R12-source.png' : `${id}/source.png`);
 }
 
 const removals: Record<string, RemovalIdentity> = {};

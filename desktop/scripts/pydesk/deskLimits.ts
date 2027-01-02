@@ -58,7 +58,9 @@ export const MOST_FILES = 2000;
  * 24 megapixels with ten full layers (900 MB), and a list of a million products (60 MB).
  */
 export const MOST_HANDED = { picture: 400 * MB, layered: 1500 * MB, words: 100 * MB };
-/** Of a picture that is written anew: the limit of the app's own decoder. */
+/** In bytes of a layered file that a person gives: so much cg.layered takes (python/cg/layered.py). */
+export const MOST_GIVEN_LAYERED = 480 * MB;
+/** Of a picture that is written anew, and of a layered file that is given, whose finished picture is measured like one: the limit of the app's own decoder. */
 export const MOST_PIXELS = 64_000_000;
 /** In bytes of a given file that is read only to know it again. An empty file can say that it has 100 TB, and a day goes by while that is read. Two GB let through every photo, a layered file of 24 megapixels with twenty full layers, and a list of ten million products; of a larger one its size and the time of its last change have to do. */
 export const MOST_READ = 2048 * MB;

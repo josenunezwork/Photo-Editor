@@ -12,6 +12,7 @@ from PIL import Image, ImageDraw, ImageFont
 import cg
 from cg import link
 from found_again import Photo, found_in
+from layered_outline import has_picture
 
 LAYERED, FLAT = ('.psd', '.psb'), ('.png', '.jpg', '.jpeg', '.webp', '.tif', '.tiff')
 MOST_GIVEN, MOST_WHOLE, MOST_LAYERED, MOST_LAYERS, MOST_THINGS, MOST_PLACES, LEAST_PLACES = 6, 4, 2, 12, 8, 6, 3
@@ -65,10 +66,11 @@ def _pictures(files):
 
 @functools.lru_cache(None)
 def _found(files, photos):
-    return found_in([_photo(one) for one in photos], [_seen(one)[0] for one in _pictures(files)])
+    return found_in([_photo(one) for one in photos if has_picture(one)], [_seen(one)[0] for one in _pictures(files)])
 
 
 def given(names):
+    names = [name for name in names if has_picture(name)]
     for name in names[:MOST_GIVEN]:
         _show(_seen(name)[0], SMALL)
     print(json.dumps({'views': [_plain(name) for name in names[:MOST_GIVEN]]}))

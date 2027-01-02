@@ -1,5 +1,5 @@
 """Behaviour of merge_candidate_regions across copy, darken_ratio, ratio, luma_match, luma, and chroma modes,
-plus a T2-composite replay test proving the merge preserves cool locker lighting AND transfers the floor contact shadow.
+plus a replay on a bag standing on a floor, proving the merge keeps the cool light on the bag AND brings the floor shadow over.
 
 Run with host python3 (NumPy/SciPy/Pillow): python3 -I scripts/generalImageWorker/mergeCandidateRegions_test.py
 """
@@ -13,11 +13,7 @@ from scipy import ndimage as ndi
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HELPER = os.path.join(HERE, "mergeCandidateRegions.py")
-T2_CROP_FIXTURE = os.path.join(HERE, "__fixtures__", "t2-merge-crop")
-RECORDED_T2_RUN = (
-    "/private/tmp/claude-501/-Users-USER--claude-spares-spare-HM34va/"
-    "9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad/codex/out/engbench10.report/runs/T2-composite"
-)
+FLOOR_SHADOW = os.path.join(HERE, "__fixtures__", "floor-shadow")
 
 
 def load_helper():
@@ -162,21 +158,21 @@ class MergeCandidateRegionsTests(unittest.TestCase):
         self.assertLess(abs(luma_c - 120.0), 8.0)
         self.assertGreater(float(chroma_only[mask, 2].mean()) - float(chroma_only[mask, 0].mean()), 25.0)
 
-    def test_t2_composite_real_crop_replay_preserves_cool_lockers_and_transfers_floor_shadow(self):
-        """Real-crop replay from engbench10 T2-composite: Cand-1 cool warehouse lighting + Cand-2 floor shadow."""
+    def test_bag_keeps_its_cool_light_and_gets_the_floor_shadow(self):
+        """One result has the cool light on the bag and no shadow, the other a floor shadow and a bag that turned warm."""
         merge_candidate_regions, _ = load_helper()
-        src = load_png_rgba(os.path.join(T2_CROP_FIXTURE, "source.png"))
-        cand1 = load_png_rgba(os.path.join(T2_CROP_FIXTURE, "candidate-1.png"))
-        cand2 = load_png_rgba(os.path.join(T2_CROP_FIXTURE, "candidate-2.png"))
-        floor_mask = load_png_mask(os.path.join(T2_CROP_FIXTURE, "region_2_1.png"))
-        locker_mask = load_png_mask(os.path.join(T2_CROP_FIXTURE, "region_4_1.png"))
+        src = load_png_rgba(os.path.join(FLOOR_SHADOW, "source.png"))
+        cand1 = load_png_rgba(os.path.join(FLOOR_SHADOW, "cool-light.png"))
+        cand2 = load_png_rgba(os.path.join(FLOOR_SHADOW, "floor-shadow.png"))
+        floor_mask = load_png_mask(os.path.join(FLOOR_SHADOW, "floor-mask.png"))
+        bag_mask = load_png_mask(os.path.join(FLOOR_SHADOW, "bag-mask.png"))
 
-        # Confirm the two recorded candidates really hold complementary strengths before merging:
-        # Cand-1 has cool warehouse lighting on lockers (B > R), whereas Cand-2 shifted lockers warm/light.
-        c1_locker_rgb = cand1[locker_mask, :3].mean(axis=0)
-        c2_locker_rgb = cand2[locker_mask, :3].mean(axis=0)
-        self.assertGreater(c1_locker_rgb[2] - c1_locker_rgb[0], 5.0)
-        self.assertGreater(c2_locker_rgb[0] - c1_locker_rgb[0], 10.0)
+        # Confirm the two results really hold complementary strengths before merging:
+        # result 1 has cool light on the bag (B > R), whereas result 2 made the bag warm and light.
+        c1_bag_rgb = cand1[bag_mask, :3].mean(axis=0)
+        c2_bag_rgb = cand2[bag_mask, :3].mean(axis=0)
+        self.assertGreater(c1_bag_rgb[2] - c1_bag_rgb[0], 5.0)
+        self.assertGreater(c2_bag_rgb[0] - c1_bag_rgb[0], 10.0)
 
         res = merge_candidate_regions(
             cand1,
@@ -185,18 +181,18 @@ class MergeCandidateRegionsTests(unittest.TestCase):
             source_rgba=src,
             mode="darken_ratio",
             feather_px=2.5,
-            protect_mask=locker_mask,
+            protect_mask=bag_mask,
         )
         out = res["pixels"]
 
-        # 1. Lockers keep Cand-1's cool warehouse lighting bit-exact (ΔE == 0 vs Cand-1).
-        self.assertTrue(np.array_equal(out[locker_mask], cand1[locker_mask]))
-        # 2. Outside floor_mask (wall/background) stays bit-exact to Cand-1 and alpha is bit-exact everywhere.
+        # 1. The bag keeps the cool light of result 1 bit-exact (ΔE == 0 vs result 1).
+        self.assertTrue(np.array_equal(out[bag_mask], cand1[bag_mask]))
+        # 2. Outside floor_mask (wall/background) stays bit-exact to result 1 and alpha is bit-exact everywhere.
         self.assertTrue(np.array_equal(out[~floor_mask], cand1[~floor_mask]))
         self.assertTrue(np.array_equal(out[..., 3], cand1[..., 3]))
 
-        # 3. Floor contact band right against the locker base darkens by >= 8% relative to source (and below Cand-1).
-        contact = ndi.binary_dilation(locker_mask, iterations=20) & floor_mask & (~locker_mask)
+        # 3. Floor contact band right against the foot of the bag darkens by >= 8% relative to source (and below result 1).
+        contact = ndi.binary_dilation(bag_mask, iterations=20) & floor_mask & (~bag_mask)
         self.assertGreater(int(contact.sum()), 500)
         luma_w = np.array([0.2126, 0.7152, 0.0722], dtype=np.float64)
         src_luma = float((src[contact, :3] @ luma_w).mean())
@@ -205,48 +201,6 @@ class MergeCandidateRegionsTests(unittest.TestCase):
         darkening_vs_src = (src_luma - out_luma) / src_luma
         self.assertGreaterEqual(darkening_vs_src, 0.08)
         self.assertLess(out_luma, c1_luma - 12.0)
-
-    def test_t2_composite_full_recorded_run_replay_when_present(self):
-        """Full-frame replay against the recorded engbench10 T2-composite candidates when present on disk."""
-        if not os.path.isdir(RECORDED_T2_RUN):
-            self.skipTest("Recorded engbench10 T2-composite directory is not present on this host.")
-        from PIL import Image
-
-        merge_candidate_regions, _ = load_helper()
-        cand1 = load_png_rgba(os.path.join(RECORDED_T2_RUN, "candidates", "candidate-1.png"))
-        cand2 = load_png_rgba(os.path.join(RECORDED_T2_RUN, "candidates", "candidate-2.png"))
-        src = np.array(
-            Image.open(os.path.join(RECORDED_T2_RUN, "source.png"))
-            .convert("RGBA")
-            .resize((cand1.shape[1], cand1.shape[0]), Image.LANCZOS),
-            dtype=np.uint8,
-        )
-        floor_mask = load_png_mask(os.path.join(RECORDED_T2_RUN, "masks", "region_2_1.png"))
-        locker_mask = load_png_mask(os.path.join(RECORDED_T2_RUN, "masks", "region_4_1.png"))
-
-        res = merge_candidate_regions(
-            cand1,
-            cand2,
-            floor_mask,
-            source_rgba=src,
-            mode="darken_ratio",
-            feather_px=2.5,
-            protect_mask=locker_mask,
-        )
-        out = res["pixels"]
-        # Locker pixels identical to Cand-1 (cool lighting preserved, ΔE == 0).
-        self.assertTrue(np.array_equal(out[locker_mask], cand1[locker_mask]))
-        # Outside floor untouched, alpha bit-exact.
-        self.assertTrue(np.array_equal(out[~floor_mask], cand1[~floor_mask]))
-        self.assertTrue(np.array_equal(out[..., 3], cand1[..., 3]))
-        # Contact band along locker base darkens by >= 8% (actually ~35%+ on the 15 px contact seam).
-        contact = ndi.binary_dilation(locker_mask, iterations=20) & floor_mask & (~locker_mask)
-        luma_w = np.array([0.2126, 0.7152, 0.0722], dtype=np.float64)
-        src_luma = float((src[contact, :3] @ luma_w).mean())
-        c1_luma = float((cand1[contact, :3] @ luma_w).mean())
-        out_luma = float((out[contact, :3] @ luma_w).mean())
-        self.assertGreaterEqual((src_luma - out_luma) / src_luma, 0.08)
-        self.assertLess(out_luma, c1_luma - 10.0)
 
     def test_validates_bad_inputs_and_stays_within_memory_budget(self):
         merge_candidate_regions, _ = load_helper()
