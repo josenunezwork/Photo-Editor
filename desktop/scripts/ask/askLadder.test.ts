@@ -359,7 +359,7 @@ it('takes --helium agy only beside --ladder or --start, never chooses agy by def
     askerFor: none, googleAsker: none, hasGoogleKey: () => false, hasAgyCommand: () => true, agyAsker: none, relayAsker: none, wayTrouble: () => null,
   });
   expect([withAgy.trouble, withAgy.to]).toEqual([null, 'Claude and Google']);
-  expect(withAgy.cost(0.05)).toMatch(/Helium is asked over your Gemini plan with the agy command; it goes to Google\. macOS locks agy with default-deny: no disk writes, no listening sockets, no starting other programs, and no reading of your home folder, past conversations, settings, Keychains.*read-only sign-in files\. Even so, it has outbound network access and its built-in tools cannot be switched off for certain, so use it only for pictures and files that you trust\./u);
+  expect(withAgy.cost(0.05)).toMatch(/Helium is asked over your Gemini plan with the agy command; it goes to Google\. macOS locks agy with default-deny: no disk writes, listening on this Mac alone, no starting other programs, and no reading of your home folder, past conversations, settings, Keychains.*read-only sign-in files\. Even so, it has outbound network access and its built-in tools cannot be switched off for certain, so use it only for pictures and files that you trust\./u);
 
   // Saying "n" at the terminal sends nothing and never starts agy.
   let builtAgy = false;

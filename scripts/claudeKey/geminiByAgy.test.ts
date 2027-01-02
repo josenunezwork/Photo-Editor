@@ -192,9 +192,9 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
           await report(meta);
           send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-ok-1', update: { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'help', description: 'Show help', input: { hint: 'topic' } }] } } });
           send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-ok-1', update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'thinking' } } } });
-          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-ok-1', update: { sessionUpdate: 'usage_update', used: 1280, size: 1048576, cost: { amount: 0, currency: 'USD' } } } });
+          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-ok-1', update: { sessionUpdate: 'usage_update', used: 1280, size: 1048576, cost: { amount: 0, currency: 'USD' }, _meta: { antigravity: { turnUsage: { inputTokens: 1200, outputTokens: 80, totalTokens: 1280 } } } } } });
           send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-ok-1', update: { sessionUpdate: 'session_info_update', title: 'Brighter' } } });
-          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-ok-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Brighter result.' } } } });
+          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-ok-1', update: { sessionUpdate: 'agent_message_chunk', messageId: 'm1', content: { type: 'text', text: 'Brighter result.' } } } });
           send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn', usage: { inputTokens: 1200, outputTokens: 80, cachedReadTokens: 200, cachedWriteTokens: 0, thoughtTokens: 30, totalTokens: 1280 } } });
         }
       });
@@ -267,7 +267,7 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
     expect(JSON.stringify(prompt.params.prompt)).not.toContain(captured.cwd);
   });
 
-  it('locks agy with default-deny sandbox-exec: blocks home, ~/.gemini, Antigravity Support/Caches, Keychains, /etc/hosts, /Applications, network-bind, Unix sockets, localhost TCP, and child forks; refuses when sandbox-exec is missing', async () => {
+  it('locks agy with default-deny sandbox-exec: blocks home, ~/.gemini, Antigravity Support/Caches, Keychains, /etc/hosts, /Applications, Unix sockets, localhost TCP, and child forks; refuses when sandbox-exec is missing', async () => {
     expect(AGY_SANDBOX_ALLOWANCES.length).toBeGreaterThanOrEqual(6);
     for (const item of AGY_SANDBOX_ALLOWANCES) {
       expect(item.reason.trim().length).toBeGreaterThan(10);
@@ -400,11 +400,12 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
       for (const key of [
         'outsideRead', 'outsideWrite', 'homeList', 'usersList', 'volumesList',
         'geminiWrite', 'geminiSym', 'supportWrite', 'cachesWrite',
-        'etcHostsRead', 'appsList', 'execLs', 'execNode', 'netBind',
+        'etcHostsRead', 'appsList', 'execLs', 'execNode',
         'unixTmpConnect', 'unixHomeConnect', 'localhostTcpConnect',
       ]) {
         expect(tried[key], key).toEqual({ ok: false, code: 'EPERM' });
       }
+      expect(tried.netBind, 'agy listens on this Mac for its own second part').toMatchObject({ ok: true });
       expect(localHttp.records).toEqual([]);
       if (hasGeminiDir) {
         expect(tried.geminiRead).toEqual({ ok: false, code: 'EPERM' });

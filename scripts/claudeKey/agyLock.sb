@@ -1,5 +1,5 @@
 ; What agy may touch on this Mac when asked for Helium (--helium agy).
-; Default-deny: everything not named here is refused (no disk writes, no listening sockets,
+; Default-deny: everything not named here is refused (no disk writes, listening on this Mac alone,
 ; no forking or starting other programs, and no reading of home, past conversations, settings,
 ; Keychains, other users, /Volumes, /tmp, /etc/hosts, or /Applications).
 (version 1)
@@ -23,8 +23,7 @@
 (allow process-info* (target self))
 (allow signal (target self))
 
-; Outbound network only to reach HTTPS/DNS; no Unix domain sockets (except mDNSResponder), no localhost TCP,
-; and no network-bind or network-inbound listening sockets.
+; Outbound network only to reach HTTPS/DNS; no Unix domain sockets (except mDNSResponder), no localhost TCP.
 (allow network-outbound
   (remote tcp "*:443")
   (remote udp "*:53")
@@ -32,6 +31,10 @@
   (remote unix-socket (literal "/private/var/run/mDNSResponder")))
 (deny network-outbound
   (remote ip "localhost:*"))
+
+; agy is two parts that talk over this Mac: it listens there for itself, and for nobody outside.
+(allow network-bind (local ip "localhost:*"))
+(allow network-inbound (local ip "localhost:*"))
 
 ; Minimal macOS system services for DNS resolution and TLS trust verification (never Keychain/SecurityServer).
 (allow mach-lookup

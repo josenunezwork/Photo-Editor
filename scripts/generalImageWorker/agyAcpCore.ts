@@ -238,13 +238,13 @@ const ALLOWED_RESPONSE_RESULT_KEYS: ReadonlySet<string> = new Set(['jsonrpc', 'i
 const ALLOWED_RESPONSE_ERROR_KEYS: ReadonlySet<string> = new Set(['jsonrpc', 'id', 'error']);
 const ALLOWED_SESSION_UPDATE_PARAM_KEYS: ReadonlySet<string> = new Set(['sessionId', 'update']);
 const ALLOWED_SESSION_UPDATE_KEYS: Readonly<Record<string, ReadonlySet<string>>> = Object.freeze({
-  agent_message_chunk: new Set(['sessionUpdate', 'content']),
-  agent_thought_chunk: new Set(['sessionUpdate', 'content']),
+  agent_message_chunk: new Set(['sessionUpdate', 'content', 'messageId']),
+  agent_thought_chunk: new Set(['sessionUpdate', 'content', 'messageId']),
   config_option_update: new Set(['sessionUpdate', 'configOptions']),
   available_commands_update: new Set(['sessionUpdate', 'availableCommands']),
   current_mode_update: new Set(['sessionUpdate', 'currentModeId']),
   session_info_update: new Set(['sessionUpdate', 'title', 'updatedAt']),
-  usage_update: new Set(['sessionUpdate', 'used', 'size', 'cost']),
+  usage_update: new Set(['sessionUpdate', 'used', 'size', 'cost', '_meta']),
 });
 const ALLOWED_TEXT_CONTENT_KEYS: ReadonlySet<string> = new Set(['type', 'text']);
 const ALLOWED_AVAILABLE_COMMAND_KEYS: ReadonlySet<string> = new Set(['name', 'description', 'input']);
@@ -255,6 +255,7 @@ const ALLOWED_CONFIG_OPTION_GROUP_KEYS: ReadonlySet<string> = new Set(['group', 
 const ALLOWED_USAGE_COST_KEYS: ReadonlySet<string> = new Set(['amount', 'currency']);
 const ALLOWED_PROMPT_RESULT_KEYS: ReadonlySet<string> = new Set(['stopReason', 'usage', 'model', 'modelId', 'currentModelId', 'configOptions']);
 const ALLOWED_PROMPT_USAGE_KEYS: ReadonlySet<string> = new Set(['inputTokens', 'outputTokens', 'cachedReadTokens', 'cachedWriteTokens', 'thoughtTokens', 'totalTokens']);
+const TURN_NOTE_KEYS: ReadonlySet<string> = new Set(['antigravity']), TURN_NOTE_OWN_KEYS: ReadonlySet<string> = new Set(['turnUsage']);
 const ALLOWED_PROMPT_STOP_REASONS: ReadonlySet<string> = new Set(['end_turn', 'max_tokens']);
 
 const isAllowedConfigOptionValue = (item: unknown): boolean =>
@@ -284,6 +285,13 @@ const isAllowedPromptUsage = (usage: unknown): boolean =>
   usage === undefined || usage === null
   || (isRecord(usage) && hasOnlyKeys(usage, ALLOWED_PROMPT_USAGE_KEYS) && Object.values(usage).every(v => v === undefined || isNonNegInt(v)));
 
+/** The one note that agy adds to a count: the tokens of this turn, as numbers and nothing else. */
+const isTurnUsageNote = (meta: unknown): boolean => {
+  if (meta === undefined) return true;
+  const own = isRecord(meta) && hasOnlyKeys(meta, TURN_NOTE_KEYS) ? meta.antigravity : null;
+  return isRecord(own) && hasOnlyKeys(own, TURN_NOTE_OWN_KEYS) && isRecord(own.turnUsage) && isAllowedPromptUsage(own.turnUsage);
+};
+
 /** Only `session/update` is allowed from the agent during a plain-text answer. */
 export function isAllowedAgyAgentMethod(method: string): boolean {
   return method === 'session/update';
@@ -308,7 +316,8 @@ export function isAllowedPlainTextSessionUpdate(update: Record<string, unknown>)
   if (!hasOnlyKeys(update, ALLOWED_SESSION_UPDATE_KEYS[kind]!)) return false;
   if (kind === 'agent_message_chunk' || kind === 'agent_thought_chunk') {
     const content = update.content;
-    return isRecord(content) && hasOnlyKeys(content, ALLOWED_TEXT_CONTENT_KEYS) && content.type === 'text' && typeof content.text === 'string';
+    return (update.messageId === undefined || typeof update.messageId === 'string')
+      && isRecord(content) && hasOnlyKeys(content, ALLOWED_TEXT_CONTENT_KEYS) && content.type === 'text' && typeof content.text === 'string';
   }
   if (kind === 'config_option_update') {
     return isAllowedConfigOptions(update.configOptions);
@@ -330,7 +339,7 @@ export function isAllowedPlainTextSessionUpdate(update: Record<string, unknown>)
   if (kind === 'usage_update') {
     return (update.used === undefined || isNonNegNumber(update.used))
       && (update.size === undefined || isNonNegNumber(update.size))
-      && isAllowedUsageCost(update.cost);
+      && isAllowedUsageCost(update.cost) && isTurnUsageNote(update._meta);
   }
   return false;
 }
