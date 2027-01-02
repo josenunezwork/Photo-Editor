@@ -10,6 +10,23 @@ import { GOOGLE_KEY_PLACES, holdsKey, KEY_PLACE } from './askKey';
 /** A failure in one plain sentence that says what to do. */
 export class Sentence extends Error {}
 
+export function isDiskFull(error: unknown): boolean {
+  let cur: unknown = error;
+  for (let depth = 0; depth < 5 && cur && typeof cur === 'object'; depth += 1) {
+    if ((cur as NodeJS.ErrnoException).code === 'ENOSPC') return true;
+    cur = (cur as { readonly cause?: unknown }).cause;
+  }
+  return false;
+}
+
+export const DISK_FULL_SENTENCE = 'There is no room left on this disk to save the work. Free up space, then run it again.';
+
+export function cliFailureLine(error: unknown, isAborted: boolean, stopped: string): string {
+  if (isAborted) return stopped;
+  if (isDiskFull(error)) return DISK_FULL_SENTENCE;
+  return error instanceof Sentence ? error.message : 'Something went wrong that this command did not expect. Run it again.';
+}
+
 /** `mostUsd`: the ceiling the person typed. `yes`: their answer to the one question, typed ahead. */
 export interface Paying { readonly way: AskWay | null; readonly mostUsd: number | null; readonly yes: boolean }
 /** Left, top, right and bottom, in the picture's own pixels. */

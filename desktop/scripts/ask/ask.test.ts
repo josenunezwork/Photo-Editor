@@ -5,16 +5,18 @@ import { join, resolve } from 'node:path';
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import type { ModelAsk } from '@/lib/automation/askChain/types';
+import { NoAnswer, type ModelAsk, type Pixels } from '@/lib/automation/askChain/types';
 import { wishPrice } from '@/lib/automation/askWay/askWay';
 
 import { Lanes, type KeyDeps } from '../../../scripts/claudeKey/claudeByKey';
+import type { Cutter } from '../askHarness/setCuts';
 import { keyAsker, planAsker, troubleText } from './askAskers';
+import { macTools } from './askBox';
 import { oncePressed } from './askHands';
 import { askedOver } from './askPython';
 import { takeKey, takeKeys, withoutKeys } from './askKey';
 import { forModel } from './askPlain';
-import { askedIn } from './askWords';
+import { askedIn, cliFailureLine, DISK_FULL_SENTENCE, Sentence } from './askWords';
 
 const KEY = 'sk-ant-test-0000', GOOGLE_KEY = 'AIzaSyTestGoogleKey0000000000000000000', TYPED = ['--in', 'a.jpg', '--out', 'b', '--say', 'brighter'], price = wishPrice(5, true);
 const question = (model: ModelAsk['model']): ModelAsk => ({ for: 'steer', model, page: '', words: 'x'.repeat(300), pictures: [] }), never = new AbortController().signal;
@@ -202,4 +204,37 @@ it('says what a question may have cost that was broken off on its way, so that t
   expect([error!.name, send.mock.calls.length]).toEqual(['AbortError', 1]);
   expect(error!.usd).toBeGreaterThan(0);
   expect(error!.usd).toBe(byKey.usd());
+});
+
+it('prefers the stopped message over a Sentence when aborted, and reports disk-full errors plainly', () => {
+  const macFull = new Sentence('This Mac had no room to do the work. Close other apps, then run it again.');
+  expect(cliFailureLine(macFull, true, 'Stopped.')).toBe('Stopped.');
+  expect(cliFailureLine(macFull, false, 'Stopped.')).toBe(macFull.message);
+
+  const enospc = Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+  const wrapped = new Error('write failed', { cause: enospc });
+  expect(cliFailureLine(enospc, false, 'Stopped.')).toBe(DISK_FULL_SENTENCE);
+  expect(cliFailureLine(wrapped, false, 'Stopped.')).toBe(DISK_FULL_SENTENCE);
+  expect(cliFailureLine(enospc, true, 'Stopped.')).toBe('Stopped.');
+  expect(cliFailureLine(new Error('boom'), false, 'Stopped.')).toBe('Something went wrong that this command did not expect. Run it again.');
+});
+
+it('rethrows ENOSPC from macTools.cutout without marking the cutter missing, and marks missing otherwise', async () => {
+  const photo: Pixels = { width: 1, height: 1, data: new Uint8ClampedArray(4) };
+  const enospc = Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+  const diskFullCutter: Cutter = { cover: () => Promise.reject(enospc), close: () => undefined };
+  const diskFullTools = macTools(desk, undefined, diskFullCutter);
+  try {
+    await expect(diskFullTools.cutout(photo, never)).rejects.toBe(enospc);
+    expect(diskFullTools.lacksCutter()).toBe(false);
+  } finally { diskFullTools.close(); }
+
+  const missingCutter: Cutter = { cover: () => Promise.reject(new Error('The cut-out model is not on this Mac.')), close: () => undefined };
+  const missingTools = macTools(desk, undefined, missingCutter);
+  try {
+    const caught = await missingTools.cutout(photo, never).catch((error: unknown) => error);
+    expect(caught).toBeInstanceOf(NoAnswer);
+    expect((caught as Error).message).toBe('The cut-out model is not on this Mac.');
+    expect(missingTools.lacksCutter()).toBe(true);
+  } finally { missingTools.close(); }
 });
