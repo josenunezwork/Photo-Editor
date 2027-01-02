@@ -9,6 +9,7 @@ import { findNamedThing, MOST_PLACES, readThingName, type NamedThing, type WordO
 import { findKeepable } from '../ask/askKeepable';
 import { ToldFailure, type DeskAnswer, type DeskTools, type Place } from '../pydesk/deskToolsPort';
 import { openBox } from './boxPort';
+import { completePartsTool, type PictureRoad } from './pyDeskCompleteParts';
 import { deskBoxes } from './pyDeskBoxes';
 import { deskCutter, type DeskCut } from './pyDeskCutter';
 import { DRAWING_TOOLS } from './pyDeskDrawings';
@@ -41,8 +42,8 @@ function eachOf(all: Uint8Array, seen: readonly WordOutline[]): WordOutline[] {
   return each.slice(0, MOST_PLACES);
 }
 
-/** `masks`: where the finder's own masks stay, by print. `byWords`: the finder by words, where this Mac has it (shellModels.ts). `open`: opens the closed box that words and layered files need. */
-export function deskTools(masks: string, byWords: FinderByWords | null = null, open = openBox, edge = edgeTool()): DeskTools {
+/** `masks`: where the finder's own masks stay, by print. `byWords`: the finder by words, where this Mac has it (shellModels.ts). `open`: opens the closed box that words and layered files need. `complete`: optional Ask road for made pictures (consent + cap). */
+export function deskTools(masks: string, byWords: FinderByWords | null = null, open = openBox, edge = edgeTool(), complete?: PictureRoad): DeskTools {
   const sam = byWords?.sam ?? null, cutter = deskCutter(masks, sam), letters = lettersInBox(open), boxes = deskBoxes(undefined, open), sets = setHands(masks, sam), rounds = inRounds();
   /** Never something else in the place of what was named: cg raises an error of its own kind for it. */
   const noFinder = (why: string): DeskAnswer => ({ value: { noFinder: `${why} ${INSTEAD}` }, masks: [], isPassing: true });
@@ -55,8 +56,8 @@ export function deskTools(masks: string, byWords: FinderByWords | null = null, o
   };
   return {
     name: [deskToolsName(), ...(sam ? ['SAM 3.1'] : [])].join(', '),
-    more: { ...moreTools(letters), ...PRINTING_TOOLS, ...wordTools(letters.run), ...setTools(sets, rounds), ...layeredTools(boxes, rounds), ...DRAWING_TOOLS, edge: rounds.of(edge) },
-    close: () => { cutter.close(); letters.close(); rounds.close(); boxes.close(); sets.close(); byWords?.close(); },
+    more: { ...moreTools(letters), ...PRINTING_TOOLS, ...wordTools(letters.run), ...setTools(sets, rounds), ...layeredTools(boxes, rounds), ...DRAWING_TOOLS, complete_parts: completePartsTool(complete), edge: rounds.of(edge) },
+    close: () => { cutter.close(); letters.close(); rounds.close(); boxes.close(); sets.close(); byWords?.close(); void complete?.close?.(); },
     find: async (photo, { words }, signal) => {
       if (words !== null) {
         const said = await named(photo, words, signal);

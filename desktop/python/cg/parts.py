@@ -49,6 +49,10 @@ class Part:
     ok: bool
     why: str
     guessed: np.ndarray = field(repr=False)
+    note: str = ''
+    ai_filled: bool = False
+    _is_rest: bool = field(default=False, repr=False)
+    _occluded: np.ndarray | None = field(default=None, repr=False)
 
     def __repr__(self):
         return f'<part {self.name!r} {self.place}>'
@@ -112,12 +116,13 @@ class _SheetItem:
 class Parts(list):
     """Parts of a photo from front to back, with .ok, .why, .left, .doc, .sheet and .save()."""
 
-    def __init__(self, items, size, ok, why, left):
+    def __init__(self, items, size, ok, why, left, photo=None):
         super().__init__(items)
         self._size = size
         self.ok = ok
         self.why = why
         self.left = left
+        self._photo = photo
         self._sheet_cache = None
 
     @property
@@ -301,7 +306,9 @@ def parts(img, names, each=False, fill='small'):
                 whys.append(f'keeps thin rim outlines between front parts ({wire} px).')
         rgba = np.dstack([rgb_u8, alpha_u8])
         mask = alpha_u8.astype(np.float32) / np.float32(255)
-        built.append(Part(entry['name'], rgba, mask, _place_of(mask), part_ok, ' '.join(whys).strip(), guessed))
+        part_why = ' '.join(whys).strip()
+        occ_saved = occluded.copy() if 'hidden, not filled' in part_why.lower() else None
+        built.append(Part(entry['name'], rgba, mask, _place_of(mask), part_ok, part_why, guessed, _is_rest=entry['is_rest'], _occluded=occ_saved))
         t_live = np.where(alpha_u8 == 255, 0.0, t_live * (1.0 - alpha_u8.astype(np.float32) / 255.0))
 
     # Refresh .place for any front part whose soft rim was extended into a flat fringe.
@@ -319,4 +326,4 @@ def parts(img, names, each=False, fill='small'):
     overall_why = ' '.join(reasons + recon_notes).strip()
     if overall_why:
         print(f'cg.parts: {overall_why}')
-    return Parts(built, size, overall_ok, overall_why, left)
+    return Parts(built, size, overall_ok, overall_why, left, photo=img)

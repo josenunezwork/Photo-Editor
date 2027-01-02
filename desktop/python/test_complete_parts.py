@@ -1,0 +1,339 @@
+"""cg.complete_parts on drawn pictures with stand-in desk tools. Run: desktop/python/test.sh test_complete_parts.py"""
+import contextlib
+import importlib
+import io
+import unittest
+from unittest import mock
+
+import cv2
+import numpy as np
+
+import cg
+from cg import link
+
+cp = importlib.import_module('cg.complete_parts')
+
+H, W = 180, 220
+
+
+def _textured_bg():
+    yy, xx = np.mgrid[:H, :W].astype(np.float32)
+    rng = np.random.default_rng(3)
+    noise = rng.normal(0, 6.0, (H, W, 3)).astype(np.float32)
+    base = np.dstack([
+        95 + 0.15 * xx + 22 * np.sin(yy / 11.0),
+        135 + 0.10 * yy + 18 * np.cos(xx / 13.0),
+        105 + 20 * np.sin((xx + yy) / 15.0),
+    ])
+    return np.clip(np.rint(base + noise), 0, 255).astype(np.uint8)
+
+
+def _textured_box_rgb(base_rgb, seed=11):
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[:H, :W].astype(np.float32)
+    grain = rng.normal(0, 5.5, (H, W, 3)).astype(np.float32)
+    weave = (4.0 * np.sin(xx * 1.1) + 4.0 * np.cos(yy * 1.1))[..., None]
+    return np.clip(np.rint(np.asarray(base_rgb, np.float32)[None, None, :] + weave + grain), 0, 255).astype(np.uint8)
+
+
+def _compose(layers):
+    out = np.zeros((H, W, 3), np.float32)
+    for rgb, alpha in layers:
+        a = alpha[..., None]
+        out = rgb.astype(np.float32) * a + out * (1.0 - a)
+    return np.dstack([np.clip(np.rint(out), 0, 255).astype(np.uint8), np.full((H, W), 255, np.uint8)])
+
+
+def _box_of(mask):
+    x, y, wide, high = cv2.boundingRect((mask >= 0.5).astype(np.uint8))
+    return [x, y, x + wide, y + high]
+
+
+class FakeCompleteDesk:
+    """Stand-in desk for cg.parts and cg.complete_parts."""
+
+    def __init__(self, known, complete_handler=None):
+        self.known = known
+        self.complete_handler = complete_handler
+        self.complete_calls = []
+        self.steps, self.cell, self.views, self.said = [], 1, 0, {}
+
+    def call(self, tool, args, given):
+        if tool == 'edge':
+            return {'ok': True, 'value': {'by': 'mask', 'why': '', 'isPassing': False}}, []
+        if tool == 'find':
+            items = self.known.get(args['words'], [])
+            things, masks = [], []
+            for m in items:
+                things.append({'box': _box_of(m), 'color': 'blue', 'sure': True, 'why': '', 'partOf': None})
+                masks.append(np.rint(np.clip(m, 0, 1) * 255).astype(np.uint8).tobytes())
+            return {'ok': True, 'value': {'things': things}}, masks
+        if tool == 'complete_parts':
+            self.complete_calls.append((args, [g.copy() for g in given]))
+            if self.complete_handler is None:
+                return {'ok': True, 'value': {'available': False, 'agreed': False, 'why': 'No road for made pictures is set up here.', 'pictures': []}}, []
+            return self.complete_handler(args, given)
+        if tool == 'doc':
+            return {'ok': True, 'value': {'notes': []}}, [b'8BPSFAKE']
+        raise AssertionError(f'Unexpected tool {tool}')
+
+
+def _quiet(work):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        return work(), buf.getvalue()
+
+
+def _replace_marker_with(sheet_rgba, fill_color, blur_sigma=0.0):
+    """Stand-in reply: replace mint-green marker pixels on the sheet with `fill_color` (optionally blurred)."""
+    # Work at 1K (1024x1024) like the signed-in trial reply so the unit test stays fast and exercises scaling too.
+    small = cv2.resize(sheet_rgba[..., :3], (1024, 1024), interpolation=cv2.INTER_AREA) if sheet_rgba.shape[0] > 1024 else sheet_rgba[..., :3].copy()
+    is_mark = np.abs(small.astype(np.int16) - cp.MARK_RGB_MINT.astype(np.int16)).max(axis=-1) < 28
+    filled = small.copy()
+    filled[is_mark] = fill_color
+    if blur_sigma > 0:
+        soft = cv2.GaussianBlur(filled, (0, 0), blur_sigma)
+        filled[is_mark] = soft[is_mark]
+    return np.dstack([filled, np.full(filled.shape[:2], 255, np.uint8)])
+
+
+class CompletePartsTest(unittest.TestCase):
+    def _scene_with_occluded_box(self):
+        bg = _textured_bg()
+        blue_tex = _textured_box_rgb((45, 80, 175), seed=5)
+        red_tex = _textured_box_rgb((210, 45, 40), seed=9)
+        back_box = np.zeros((H, W), np.float32)
+        back_box[40:145, 50:175] = 1.0
+        front_bar = np.zeros((H, W), np.float32)
+        front_bar[25:160, 35:115] = 1.0
+        img = _compose([(bg, np.ones((H, W), np.float32)), (blue_tex, back_box), (red_tex, front_bar)])
+        return img, bg, blue_tex, back_box, front_bar
+
+    def test_parts_stays_on_device_and_complete_returns_unchanged_when_nothing_set_up(self):
+        img, _, _, back_box, front_bar = self._scene_with_occluded_box()
+        desk = FakeCompleteDesk({'red bar': [front_bar], 'blue box': [back_box]})
+        with mock.patch.object(link, 'desk', desk):
+            res, _ = _quiet(lambda: cg.parts(img, ['red bar', 'blue box', 'the rest']))
+            self.assertEqual(len(desk.complete_calls), 0)
+            self.assertIn('hidden, not filled', res[1].why)
+
+            after, _ = _quiet(lambda: cg.complete_parts(res))
+        self.assertEqual(len(desk.complete_calls), 1)
+        self.assertEqual(desk.complete_calls[0][0]['pieces'], ['blue box'])
+        self.assertFalse(desk.complete_calls[0][0]['hasGround'])
+        self.assertTrue(np.array_equal(after[1].img, res[1].img))
+        self.assertFalse(after[1].ai_filled)
+        self.assertIn('hidden, not filled', after[1].why)
+
+    def test_completed_piece_keeps_real_solid_pixels_bit_exact_and_marks_layer_ai(self):
+        img, bg, _, back_box, front_bar = self._scene_with_occluded_box()
+
+        def handler(args, given):
+            sheet_reply = _replace_marker_with(given[0], np.array([45, 80, 175], np.uint8), blur_sigma=3.0)
+            blocks = [np.ascontiguousarray(sheet_reply).tobytes()]
+            specs = [{'width': sheet_reply.shape[1], 'height': sheet_reply.shape[0]}]
+            if args['hasGround'] and len(given) > 1:
+                g_rgba = np.dstack([bg, np.full((H, W), 255, np.uint8)])
+                blocks.append(np.ascontiguousarray(g_rgba).tobytes())
+                specs.append({'width': W, 'height': H})
+            return {'ok': True, 'value': {'available': True, 'agreed': True, 'by': 'gemini', 'usd': 0.07, 'pictures': specs}}, blocks
+
+        desk = FakeCompleteDesk({'red bar': [front_bar], 'blue box': [back_box]}, complete_handler=handler)
+        with mock.patch.object(link, 'desk', desk):
+            res, _ = _quiet(lambda: cg.parts(img, ['red bar', 'blue box', 'the rest']))
+            orig_solid = res[1].img[..., 3] == 255
+            orig_pixels = res[1].img[orig_solid].copy()
+            done, _ = _quiet(lambda: cg.complete_parts(res, ground=True))
+
+        # Both sheet (2048x2048) and ground photo were sent as 2 pictures.
+        self.assertEqual(len(desk.complete_calls), 1)
+        args, given = desk.complete_calls[0]
+        self.assertTrue(args['hasGround'])
+        self.assertEqual(len(given), 2)
+        self.assertEqual(given[0].shape[:2], (2048, 2048))
+
+        # Real solid pixels on BOTH completed piece and completed ground stay bit-exact!
+        self.assertTrue(np.array_equal(done[1].img[orig_solid], orig_pixels))
+        rest_solid = res[2].img[..., 3] == 255
+        self.assertTrue(np.array_equal(done[2].img[rest_solid], res[2].img[rest_solid]))
+
+        # Hidden area of blue box was filled behind, and layer name + doc + note say AI.
+        hidden_area = (back_box >= 0.5) & (front_bar >= 0.5)
+        self.assertGreater(int((done[1].img[hidden_area, 3] == 255).sum()), 1200)
+        self.assertTrue(done[1].ai_filled)
+        self.assertIn('part made by AI', done[1].name)
+        self.assertIn('AI', done[1].note)
+        self.assertTrue(any('part made by AI' in layer['name'] for layer, _, _ in done.doc._layers))
+        self.assertTrue(done[2].ai_filled)
+        self.assertIn('part made by AI', done[2].name)
+
+    def test_moved_or_recolored_piece_is_refused_and_left_untouched(self):
+        img, _, _, back_box, front_bar = self._scene_with_occluded_box()
+
+        def shifted_handler(args, given):
+            # Shift the returned sheet by 180 sheet px (~30 photo px > 16 px limit).
+            reply = _replace_marker_with(given[0], np.array([45, 80, 175], np.uint8))
+            shifted = np.roll(reply, 180, axis=1)
+            return {'ok': True, 'value': {'available': True, 'agreed': True, 'pictures': [{'width': shifted.shape[1], 'height': shifted.shape[0]}]}}, [np.ascontiguousarray(shifted).tobytes()]
+
+        desk = FakeCompleteDesk({'red bar': [front_bar], 'blue box': [back_box]}, complete_handler=shifted_handler)
+        with mock.patch.object(link, 'desk', desk):
+            res, _ = _quiet(lambda: cg.parts(img, ['red bar', 'blue box', 'the rest']))
+            done, _ = _quiet(lambda: cg.complete_parts(res))
+        self.assertFalse(done[1].ai_filled)
+        self.assertTrue(np.array_equal(done[1].img, res[1].img))
+        self.assertIn('completion refused', done[1].why)
+
+        def recolored_handler(args, given):
+            reply = _replace_marker_with(given[0], np.array([45, 80, 175], np.uint8))
+            # Shift color by +40 RGB on the visible object (> 15 L1 limit).
+            recolored = reply.copy()
+            recolored[..., :3] = np.clip(recolored[..., :3].astype(np.int16) + 40, 0, 255).astype(np.uint8)
+            return {'ok': True, 'value': {'available': True, 'agreed': True, 'pictures': [{'width': recolored.shape[1], 'height': recolored.shape[0]}]}}, [np.ascontiguousarray(recolored).tobytes()]
+
+        desk2 = FakeCompleteDesk({'red bar': [front_bar], 'blue box': [back_box]}, complete_handler=recolored_handler)
+        with mock.patch.object(link, 'desk', desk2):
+            res2, _ = _quiet(lambda: cg.parts(img, ['red bar', 'blue box', 'the rest']))
+            done2, _ = _quiet(lambda: cg.complete_parts(res2))
+        self.assertFalse(done2[1].ai_filled)
+        self.assertTrue(np.array_equal(done2[1].img, res2[1].img))
+        self.assertIn('completion refused', done2[1].why)
+
+    def test_person_piece_by_name_or_finder_is_never_sent_or_completed(self):
+        img, _, _, back_box, front_bar = self._scene_with_occluded_box()
+
+        # 1. Person by layer name ("woman's hand"): never calls complete_parts tool at all.
+        desk_name = FakeCompleteDesk({'red bar': [front_bar], "woman's hand": [back_box]})
+        with mock.patch.object(link, 'desk', desk_name):
+            res_n, _ = _quiet(lambda: cg.parts(img, ['red bar', "woman's hand", 'the rest']))
+            done_n, _ = _quiet(lambda: cg.complete_parts(res_n))
+        self.assertEqual(len(desk_name.complete_calls), 0)
+        self.assertFalse(done_n[1].ai_filled)
+        self.assertIn('shows a part of a person', done_n[1].why)
+
+        # 2. Person detected on-device by cg.find(img, 'person') even with neutral layer name ("left shape").
+        desk_vis = FakeCompleteDesk({'red bar': [front_bar], 'left shape': [back_box], 'person': [back_box]})
+        with mock.patch.object(link, 'desk', desk_vis):
+            res_v, _ = _quiet(lambda: cg.parts(img, ['red bar', 'left shape', 'the rest']))
+            done_v, _ = _quiet(lambda: cg.complete_parts(res_v))
+        self.assertEqual(len(desk_vis.complete_calls), 0)
+        self.assertFalse(done_v[1].ai_filled)
+        self.assertIn('shows a part of a person', done_v[1].why)
+
+        # Confirm common non-person object names are NOT falsely flagged.
+        for ok_name in ('the black backpack', 'leather handbag', 'wooden armchair', 'red flat shoe', 'silver necklace'):
+            self.assertFalse(cp.is_person_name(ok_name), ok_name)
+        for bad_name in ('person', 'woman', 'man', 'hand', "model's face", 'left arm', 'bare foot'):
+            self.assertTrue(cp.is_person_name(bad_name), bad_name)
+
+    def test_soft_border_rim_cleaned_solid_pixels_exact_and_grain_matched_on_made_side(self):
+        # Build a crop with: textured dark fabric on the right (solid alpha=255),
+        # 2px red-contaminated soft rim (alpha=128) along the seam, and smooth flat fill on the left.
+        ch, cw = 160, 200
+        rng = np.random.default_rng(42)
+        real_tex = np.clip(np.rint(36 + rng.normal(0, 7.5, (ch, cw, 3))), 0, 255).astype(np.uint8)
+        orig_rgba = np.zeros((ch, cw, 4), np.uint8)
+        orig_rgba[20:140, 100:180, :3] = real_tex[20:140, 100:180]
+        orig_rgba[20:140, 100:180, 3] = 255
+        # Soft red-contaminated border rim (alpha=128, bright red RGB [200, 25, 25]) at x=98..99.
+        orig_rgba[20:140, 98:100, :3] = [200, 25, 25]
+        orig_rgba[20:140, 98:100, 3] = 128
+
+        occ_crop = np.zeros((ch, cw), bool)
+        occ_crop[20:140, 20:100] = True
+        mark_crop = occ_crop.copy()
+
+        # Build a smooth (zero-grain) generated tile matching the dark color on the left and real pixels on the right.
+        gen_rgb = np.full((ch, cw, 3), cp.BG_RGB, np.uint8)
+        gen_rgb[20:140, 20:100] = 36
+        gen_rgb[20:140, 100:180] = real_tex[20:140, 100:180]
+
+        # Place on a 1:1 synthetic sheet for complete_piece_from_sheet.
+        sheet = np.full((400, 400, 3), cp.BG_RGB, np.uint8)
+        sheet[100:100 + ch, 100:100 + cw] = gen_rgb
+        placement = {
+            'part_idx': 0,
+            'name': 'dark bag',
+            'crop_box': (0, 0, cw, ch),
+            'cell_box': (80, 80, 320, 320),
+            'placed_box': (100, 100, 100 + cw, 100 + ch),
+            'sheet_scale': 1.0,
+            'crop_rgba': orig_rgba,
+            'crop_occ': occ_crop,
+            'clean_mark': mark_crop,
+        }
+        res = cp.complete_piece_from_sheet(placement, sheet, sheet_size=(400, 400))
+        self.assertTrue(res['accepted'], res['reasons'])
+        out = res['out_rgba']
+
+        # 1. All solid real pixels (alpha==255) remain bit-exact!
+        solid = orig_rgba[..., 3] == 255
+        self.assertTrue(np.array_equal(out[solid], orig_rgba[solid]))
+
+        # 2. Soft red rim at x=98..99 was cleaned (no longer bright red!).
+        red_rim_after = out[30:130, 98:100, 0].mean()
+        self.assertLess(float(red_rim_after), 70.0)
+
+        # 3. Made side (x=30..85) gained matched fine grain/sharpness (no longer flat 0-variance!).
+        made_patch = out[35:125, 30:85, :3].astype(np.float32)
+        made_hp = made_patch - cv2.GaussianBlur(made_patch, (0, 0), 1.0)
+        self.assertGreater(float(np.std(made_hp)), 2.5)
+
+    def test_neighbour_corner_in_real_mask_is_told_not_hidden(self):
+        ch, cw = 160, 200
+        orig_rgba = np.zeros((ch, cw, 4), np.uint8)
+        orig_rgba[30:130, 90:170, :3] = [40, 45, 55]
+        orig_rgba[30:130, 90:170, 3] = 255
+        # Small protruding ear of a neighbour (15x15 = 225 px) sticking out of top-left of real mask.
+        orig_rgba[15:30, 90:105, :3] = [40, 45, 55]
+        orig_rgba[15:30, 90:105, 3] = 255
+
+        occ_crop = np.zeros((ch, cw), bool)
+        occ_crop[30:130, 30:90] = True
+
+        # Generated image completes the main rectangle [30:130, 30:170] cleanly, turning the stray ear into plain bg.
+        gen_rgb = np.full((ch, cw, 3), cp.BG_RGB, np.uint8)
+        gen_rgb[30:130, 30:170] = [40, 45, 55]
+
+        sheet = np.full((400, 400, 3), cp.BG_RGB, np.uint8)
+        sheet[100:100 + ch, 100:100 + cw] = gen_rgb
+        placement = {
+            'part_idx': 0,
+            'name': 'suitcase',
+            'crop_box': (0, 0, cw, ch),
+            'cell_box': (80, 80, 320, 320),
+            'placed_box': (100, 100, 100 + cw, 100 + ch),
+            'sheet_scale': 1.0,
+            'crop_rgba': orig_rgba,
+            'crop_occ': occ_crop,
+            'clean_mark': occ_crop.copy(),
+        }
+        res = cp.complete_piece_from_sheet(placement, sheet, sheet_size=(400, 400))
+        self.assertTrue(res['accepted'], res['reasons'])
+        # Stray corner is reported, AND its real pixels are still kept bit-exact (not hidden/erased).
+        self.assertGreaterEqual(res['corner_px'], 80)
+        self.assertTrue(np.array_equal(res['out_rgba'][15:30, 90:105], orig_rgba[15:30, 90:105]))
+
+    def test_at_most_four_pieces_go_on_one_2k_sheet_and_fifth_is_told(self):
+        img = np.full((H, W, 4), (200, 200, 200, 255), np.uint8)
+        occ = np.zeros((H, W), bool)
+        occ[20:160, 20:80] = True
+        built = []
+        for idx in range(5):
+            rgba = np.zeros((H, W, 4), np.uint8)
+            y0, y1 = 20 + idx * 25, 42 + idx * 25
+            rgba[y0:y1, 80:160, :3] = (40 + idx * 30, 60, 160)
+            rgba[y0:y1, 80:160, 3] = 255
+            built.append(cp.Part(f'box {idx + 1}', rgba, rgba[..., 3].astype(np.float32) / 255.0, None, False, 'hidden, not filled (up to 40 px from seen pixels).', np.zeros((H, W), np.float32), _is_rest=False, _occluded=occ))
+        parts_obj = cp.Parts(built, (H, W), False, 'hidden, not filled', [], photo=img)
+        desk = FakeCompleteDesk({})
+        with mock.patch.object(link, 'desk', desk):
+            out, _ = _quiet(lambda: cg.complete_parts(parts_obj))
+        self.assertEqual(len(desk.complete_calls), 1)
+        self.assertEqual(len(desk.complete_calls[0][0]['pieces']), 4)
+        self.assertEqual(desk.complete_calls[0][0]['pieces'], ['box 1', 'box 2', 'box 3', 'box 4'])
+        self.assertIn('at most 4 pieces', out[4].why)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -32,6 +32,7 @@ import { beginRecord, bindFolder, boundTo, clearUnchecked, layOut, layUnchecked,
 import type { Counts, Hands } from './askHands';
 import { ladderOf } from './askLadder';
 import { agreed, ceilingOf } from './askMoney';
+import { terminalPictureConsent } from './askPictureRoad';
 import { forModel, namesPlace, type Own } from './askPlain';
 import { DESK_TAKES, EXCEL, readableFiles } from './askReadable';
 import { HIDDEN } from './askRecord';
@@ -106,12 +107,23 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { cutte
   try {
     // A run that has just ended may have laid something there.
     const was = boundTo(out, from, { isNew: true })?.laid ?? [], folder = beginRecord(out, from, was);
-    const climb = ladder?.open(mostUsd, desk, askedOver, { photos: photos.length, signal: AbortSignal.any([stop, late]) }) ?? null, spent = (): string => (relay && !climb ? `The relay's answers would have cost ${moneyText(asker.usd())}.` : asker.cost());
+    let pictureUsd = 0;
+    const climb = ladder?.open(mostUsd, desk, askedOver, { photos: photos.length, signal: AbortSignal.any([stop, late]) }) ?? null, spent = (): string => `${relay && !climb ? `The relay's answers would have cost ${moneyText(asker.usd())}.` : asker.cost()}${pictureUsd > 0 ? ` Pictures cost ${moneyText(pictureUsd)}.` : ''}`;
     const asker = climb ?? (relay ? relayAsker(relay, mostUsd, desk, 'medium') : askerFor(way, mostUsd, desk, signIn, 'medium'));
     let ran: Omit<LadderRan, 'ladder'>, two: TwoTries | null = null;
     void loadWriters().catch(() => undefined);
+    const pictureRoad = hands.pictureRoad
+      ? await hands.pictureRoad({
+        folder: join(out, HIDDEN, 'pictures'),
+        capUsd: mostUsd,
+        remainingUsd: () => Math.max(0, mostUsd - asker.usd() - pictureUsd),
+        isAgyRequested: asked.ladder?.helium === 'agy',
+        agree: terminalPictureConsent(asked, terminal, told),
+        onSpent: (usd) => { pictureUsd = usd; },
+      })
+      : undefined;
     try {
-      const run = { ...(redo ? { redoFor: redo } : {}), wish: asked.wish, ...laidIn, folder, tools: await deskTools(join(out, HIDDEN, 'cuts')), signal: AbortSignal.any([stop, late]), onStep: (step: string) => { told.say(step); } };
+      const run = { ...(redo ? { redoFor: redo } : {}), wish: asked.wish, ...laidIn, folder, tools: await deskTools(join(out, HIDDEN, 'cuts'), pictureRoad), signal: AbortSignal.any([stop, late]), onStep: (step: string) => { told.say(step); } };
       const ask = signIn === 'plan' ? askedOver({ ask: orUsual((asker as Asker).ask, openStrongest((words) => { told.say(words); })) }, 'lead') : askedOver(asker as Asker, 'large');
       // Two tries count the time of each by themselves, so that one that is done is never lost to the other: they get the person's Stop alone.
       ran = climb ? await climb.go(run) : twice ? two = await goTwice({ ...run, signal: stop, ask }) : { ...await goInOneGo({ ...run, ask }), folder };
@@ -119,7 +131,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { cutte
       told.say(spent());
       const failed = asker.trouble() ?? (error instanceof NoAnswer && 'why' in error ? error.why as Trouble : null);
       throw stop.aborted ? new Sentence(STOPPED) : (twice ? error instanceof TriesLate : late.aborted) ? new Sentence(TOO_LONG) : failed === 'limit' && mostUsd < PRICE.mostUsd ? new Sentence(`This would have cost more than --most allows, so it was stopped. Run it again with a higher --most, up to ${PRICE.mostUsd.toFixed(2)}.`) : failed ? new Sentence(troubleText(failed, PRICE)) : error;
-    }
+    } finally { await pictureRoad?.close?.(); }
     const { question = null, small, unchecked = null } = ran.end as { readonly question?: string | null; readonly small?: string; readonly unchecked?: Unchecked }, { end: { doubts, end: found, files, note, remarks = [] }, record: { answers, program, ran: stages, redos, unread = [] } } = ran, isMade = files.length > 0;
     // A mend that was cut off may have written over what the program saved beside its result.
     const isStraight = stages.length === program.length && !(ran.end.isCutOff && answers.some(({ about }) => about === 'redo'));
@@ -151,7 +163,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { cutte
     if (lies) told.say(saidUnchecked(out, lies, unchecked!));
     if (!isLaid && was.length) told.say(`What ${lies ? 'else ' : ''}lies in ${out} is of an earlier run.`);
     told.say(spent());
-    told.row({ is: 'python', end, files: names, unseen, ...(lies ? { unchecked: lies.files.map((name) => join(lies.folder, name)) } : {}), note, question, doubts, remarks, stages: stages.length, redos: redos.length, answers: answers.length, cents: Math.round(asker.usd() * 10_000) / 100, seconds: Math.round((Date.now() - began) / 100) / 10, record: ran.folder, ...(two ? { twice: { moreSeconds: Math.round(two.ms.more / 100) / 10, other: beside } } : {}), ...(climb ? { ladder: join(folder, 'ladder.json') } : {}) });
+    told.row({ is: 'python', end, files: names, unseen, ...(lies ? { unchecked: lies.files.map((name) => join(lies.folder, name)) } : {}), note, question, doubts, remarks, stages: stages.length, redos: redos.length, answers: answers.length, cents: Math.round((asker.usd() + pictureUsd) * 10_000) / 100, seconds: Math.round((Date.now() - began) / 100) / 10, record: ran.folder, ...(two ? { twice: { moreSeconds: Math.round(two.ms.more / 100) / 10, other: beside } } : {}), ...(climb ? { ladder: join(folder, 'ladder.json') } : {}) });
     if (stop.aborted || ran.end.isCutOff) throw new Sentence(stop.aborted ? STOPPED : TOO_LONG);
     return { good: Number(end === 'done'), check: Number(end === 'in doubt'), left: Number(end === 'refused') + new Set([...read.files.flatMap(({ from: own, path }) => (path === null && given.names.includes(basename(own)) ? [basename(own)] : [])), ...unread]).size };
   } finally { ahead.abort(); rmSync(desk, { recursive: true, force: true }); await release(); }

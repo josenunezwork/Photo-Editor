@@ -16,6 +16,7 @@ import type { BoxStart, Front, ProgramBoxOutcome, ProgramBoxResult } from '@/lib
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 
 import type { WishPurse } from '../../../scripts/claudeKey/claudeByKey';
+import type { PictureRoad } from '../askHarness/pyDeskCompleteParts';
 import type { DeskTools } from '../pydesk/deskToolsPort';
 import type { Asker, WriterEffort } from './askAskers';
 import type { Mark } from './askDoubts';
@@ -120,8 +121,10 @@ export interface Hands {
   readonly openBox: () => Promise<AskBox>;
   /** `masks`: the folder where the masks of this run stay, by the print of each photo. */
   readonly macTools: (masks: string) => MacTools;
-  /** What a Python program reaches in the app, on this Mac alone. */
-  readonly deskTools: (masks: string) => DeskTools | Promise<DeskTools>;
+  /** What a Python program reaches in the app, on this Mac alone. `complete`: optional Ask road for made pictures. */
+  readonly deskTools: (masks: string, complete?: PictureRoad) => DeskTools | Promise<DeskTools>;
+  /** Optional Ask made-picture road for completing hidden parts of `cg.parts`. Built only when configured. */
+  readonly pictureRoad?: (options: { readonly folder: string; readonly capUsd: number; readonly remainingUsd?: () => number; readonly isAgyRequested?: boolean; readonly agree: NonNullable<PictureRoad['agree']>; readonly onSpent?: NonNullable<PictureRoad['onSpent']> }) => Promise<PictureRoad>;
   /** Gets the cut-out model of this Mac ready: the first thing that the Python desk does is to cut each photo out. */
   readonly cutterAhead?: (signal: AbortSignal) => void;
   /** The way that is saved for the app and the command line. */

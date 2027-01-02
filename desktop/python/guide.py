@@ -36,6 +36,7 @@ Seeing
 {find}
 {cutout}
 {parts}
+{complete_parts}
 {show}
 {from_view}
 
