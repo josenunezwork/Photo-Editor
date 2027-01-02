@@ -122,7 +122,9 @@ class Model(Clears):
             self.assertNotIn('left out', [one.kind for one in check.rest(photo, after, mask, stays).faults])
         made, _, _ = self.drawn(photo, mask, BOARDS, BOARDS)
         self.assertFalse(made.ok)
-        self.assertIn(said[0].why, made.why)
+        # Its color gives it away, so the mask that has it is handed back.
+        self.assertIn('the mask .wider, which has them.', made.why)
+        self.assertGreater(near(made.wider, 4)[foot].mean(), 0.98)
         # No color gives it away here, but the model was asked twice: it stands there whichever filling is taken.
         with mock.patch.object(_cleared, '_left_in', lambda img, place: None):
             self.assertNotIn('left out', [one.kind for one in check.rest(photo, bare, mask).faults])

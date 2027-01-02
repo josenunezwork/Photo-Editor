@@ -90,6 +90,21 @@ say(wide=xs.max() + 1 - xs.min(), x=(xs.max() + xs.min()) / 2, y=(ys.max() + ys.
     expect(steps.map(({ certain, check, tool }) => [tool, check, certain])).toEqual([['print_on', 'print_place', true]]);
   });
 
+  it('prints in the place of an old print as large as that was, and says what nobody asked for', async () => {
+    const said = await facts<{ old: number[]; at: number[]; ok: boolean; why: string; again: string; plain: string }>(`
+gone = cv2.putText(np.zeros(mug.shape[:2], np.uint8), 'GOOD', (210, 440), cv2.FONT_HERSHEY_DUPLEX, 2.6, 1, 9)
+word = mug.copy(); word[gone > 0] = (40, 70, 90, 255)
+free = cg.clear(word, cv2.dilate(gone, np.ones((5, 5), np.uint8)), shadow=False)
+x, y, w, h = cv2.boundingRect(gone)
+made = cg.print_on(free, blue, gone, ground='stays')
+ys, xs = np.nonzero(off(made, free) > 8)
+say(old=[x + w / 2, y + h / 2, h], at=[(xs.min() + xs.max()) / 2, (ys.min() + ys.max()) / 2, ys.max() + 1 - ys.min()], ok=made.ok, why=made.why, again=cg.print_on(free, blue, six, at=(300, 430), ground='stays').why, plain=cg.print_on(mug, blue, six, ground='stays').why)`);
+    said.old.forEach((one, n) => { expect(Math.abs(said.at[n]! - one)).toBeLessThan(6); });
+    expect(said.why).toMatch(/^In the place of the old print: \d+ pixels wide/u);
+    expect(said.again).toMatch(/No size was given, so it is "medium": .*names its middle.*The old print that was cleared there was \d+ pixels wide/u);
+    expect(said.plain).toMatch(/^No size was given, so it is "medium": \d+ pixels wide, its middle at \(\d+, \d+\)\.$/u);
+  });
+
   it('says of a print that will not look right why, and that is right when it is meant so', async () => {
     const { printed, steps, why } = await run(`
 over = dict(face=[(250, 220), (400, 225), (410, 420), (255, 415)], on='cloth', size=110, at=(325, 312), ground='stays')

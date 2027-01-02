@@ -21,6 +21,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - "Put it in an album" is no longer taken for a new scene, and "put it in my project" is no longer just refused. Ask asks what you meant.
 - "Make it bolder" gives more contrast and color. Before, it made the photo colder.
 - Where Ask in the Mac app uses your own `claude` command, each later step of a wish reads your photos and your words from what Claude keeps for five minutes, at a much lower rate. Before, all of it was kept for an hour, at a higher rate, and read anew with every step. Ask also goes on as soon as an answer is whole.
+- Where Ask works with Python programs, new words on a mug or a bag take the size, the place and the slant of the ones they replace. Parts of the old letters that were missed are found and taken away. A frame with a mat is one step, and Ask hears when the mat cannot be seen.
 - Where Ask works with Python programs, its look at a result says less where all is fine, and is a little quicker.
 - Ask tells you when a goal of your wish was not met, even if it is small.
 - **Restore Old Photo** keeps the repairs you switched on when you go on to the Healing Brush. The button then says **Keep and Use the Healing Brush**. Before, they were lost. One **Undo** takes them back.

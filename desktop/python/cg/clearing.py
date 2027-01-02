@@ -34,7 +34,7 @@ def clear(img, mask, shadow=True):
 
     The mask holds all of the thing, and its mirror image or cast shadow where it throws one. Nothing changes but what the mask holds, its soft rim, 4 pixels wide, and the ground in a soft shadow
     around it. A dark shadow beside it stays where the mask does not hold it, and .ok is False then. With shadow=False each shadow stays: for letters, a logo or a mark, or where the mask holds the shadow.
-    The result has .ok, .why, which says how it was filled, and .changed, a mask of all that is not as in the photo.
+    The result has .ok, .why, which says how it was filled, and .changed, a mask of all that is not as in the photo. Where parts of letters or of a mark were left out of the mask, .wider is the mask with them, else None.
     Where .ok is False the place shows. Lay a piece of the same ground from beside it there, with a soft edge; only plain ground can be filled from both sides, each row from its own row,
     for specks, threads and any pattern smear in rows. Look at it enlarged before you build on it, with cg.show and zoom=3 or with cg.look. cv2.inpaint smears all that is larger than a speck."""
     img = picture(img)
@@ -42,10 +42,15 @@ def clear(img, mask, shadow=True):
         raise WrongCall(f'shadow must be True or False, not {shadow!r}.')
     mask = held(mask, img.shape[:2])
     best = _Place(img, mask).cleared(shadow)
+    wider, box = left_over.strokes(img, mask, _rim_of(mask)) or (None, None)
+    if box:
+        # Whatever else shows comes from them, and a patch over them would not be the way.
+        best.doubts = [selfcheck.Doubt('rest', f'Parts of it were left out of the mask and still stand at ({", ".join(map(str, box))}): clear the photo once more with the mask .wider, which has them.', box, {})]
     selfcheck.tell('clear', best.doubts, img, best.out)
-    why = ' '.join(one for one in (best.how, *(doubt.why for doubt in best.doubts[:2]), best.hint) if one)
-    out = made(best.out, not best.doubts, f'{why} {SHOWS}' if best.doubts else why, 'clear', img, mask >= 0.5)
-    out.changed = (best.out != img).any(axis=-1)
+    is_whole = not any(doubt.check == 'rest' for doubt in best.doubts)
+    why = ' '.join(one for one in (best.how, *(doubt.why for doubt in best.doubts[:2]), best.hint if is_whole else '', SHOWS if best.doubts and is_whole else '') if one)
+    out = made(best.out, not best.doubts, why, 'clear', img, mask >= 0.5)
+    out.changed, out.wider = (best.out != img).any(axis=-1), wider
     return out
 
 
@@ -58,6 +63,10 @@ WITH_SHADOW = 'The soft shadow around it got its light back.'
 HINTS = {'lacking': 'With the larger fill of the app such ground often comes out better: `npm run desk:models` brings it to this Mac.',
          'stuck': 'The larger fill of the app is on this Mac but did not run: `npm run desk:models` looks after it.', 'here': '', 'none': ''}
 """For the person: nothing is fetched from here. Inside the Mac app there is none, and no command could bring it."""
+
+
+def _rim_of(mask):
+    return cv2.dilate((mask > SOME).astype(np.uint8), np.ones((2 * RIM + 1, 2 * RIM + 1), np.uint8)) > 0
 
 
 @dataclass
@@ -76,7 +85,7 @@ class _Place:
 
     def __init__(self, img, mask):
         self.img, self.mask, self.tries, self.began = img, mask, [], time.monotonic()
-        self.rim = cv2.dilate((mask > SOME).astype(np.uint8), np.ones((2 * RIM + 1, 2 * RIM + 1), np.uint8)) > 0
+        self.rim = _rim_of(mask)
         self.ground, self.left, self.larger = img, None, 'here'
         """The photo, with its light where a soft shadow beside the thing was believed; the box of a piece of the thing that its mask left out; and whether the app has its fill model here, as it said last."""
 

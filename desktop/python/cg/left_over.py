@@ -40,6 +40,74 @@ def said(box):
     return f'{STANDS} at ({", ".join(map(str, box))}): draw the mask wider there, and clear once more.'
 
 
+FAINT, STANDS_OUT, INK, ALIKE, REACH = 4, 2.5, 0.7, 0.45, 0.03
+"""Letters or a mark differ so much from the ground right beside them (Lab), and so many times more than that ground differs from itself; and so much of what is taken of them differs the same way. Near by they are nearer
+to their color, in the light that falls there, than such a share of the way to the ground; near is so far, in lengths of the place."""
+SPECK, CRUMB, OTHERS, ROUNDS, GAP = 12, 3, 3, 6, 6
+"""A piece of fewer pixels is none, and beside one that is, of fewer than the second; and where so many times more pieces of that color lie near but apart from the mask, it is a pattern of the ground. From one letter it goes on to the next, so many times at most, over a gap of so many pixels."""
+
+
+def _light_of(color, on, far):
+    """The color that those cells have around each cell, or all of them where none is near; and where that is."""
+    much = cv2.GaussianBlur(on.astype(np.float32), (0, 0), far)
+    is_alone = much < 1e-3
+    near = cv2.GaussianBlur(np.where(on[..., None], color, 0).astype(np.float32), (0, 0), far) / np.maximum(much, 1e-3)[..., None]
+    return np.where(is_alone[..., None], np.median(color[on], axis=0) if on.any() else 0, near), is_alone
+
+
+def strokes(img, mask, rim):
+    """Parts of letters or of a mark of one color that a careless mask left out, too thin for `find`: they touch the rim of what was taken, or what of them was found before. The mask with them, and their box, or None."""
+    wider, most = mask, 2 * np.count_nonzero(mask >= 0.5)
+    for _ in range(ROUNDS):
+        more = _next_strokes(img, wider, rim)
+        if more is None or np.count_nonzero(more >= 0.5) > most:
+            break
+        wider, rim = more, rim | _wider(more >= 0.5, 3)
+    if wider is mask:
+        return None
+    x, y, wide, high = cv2.boundingRect(((wider >= 0.5) & (mask < 0.5)).astype(np.uint8))
+    return wider, (x, y, x + wide, y + high)
+
+
+def _next_strokes(img, mask, rim):
+    x, y, wide, high = cv2.boundingRect(rim.astype(np.uint8))
+    room = max(wide, high) // 4 + 8
+    part = np.s_[max(0, y - room):y + high + room, max(0, x - room):x + wide + room]
+    color, on, taken = _lab(img[part][..., :3].astype(np.float32)), mask[part] >= 0.5, rim[part]
+    far = max(6, REACH * max(wide, high))
+    # Threads and grain are not what is asked for here.
+    color = cv2.GaussianBlur(color, (0, 0), 1)
+    grounds, is_alone = _light_of(color, ~taken, far)
+    off = color - grounds
+    beside = _wider(taken, int(2 * far)) & ~taken
+    if is_alone[on].all() or not beside.any():
+        return None
+    least = max(FAINT, STANDS_OUT * float(np.median(_apart(color, grounds)[beside])))
+    off_by = np.median(off[on & ~is_alone], axis=0)
+    is_ink = on & ~is_alone & ((off * off_by).sum(-1) > 0.5 * (off_by ** 2).sum())
+    if np.hypot.reduce(off_by) < least or np.count_nonzero(is_ink) < INK * np.count_nonzero(on & ~is_alone):
+        return None
+    inks, is_far = _light_of(color, is_ink, far)
+    # What was left out has tinted the ground beside it, so that is taken once more without it.
+    grounds, _ = _light_of(color, ~taken & (_apart(color, inks) > _apart(color, grounds)), far)
+    step = _apart(inks, grounds)
+    alike = (_apart(color, inks) < ALIKE * step) & (step > least) & ~is_far & ~taken
+    many, pieces, stats, _ = cv2.connectedComponentsWithStats(alike.astype(np.uint8), connectivity=8)
+    left, top, across, down, size = stats.T
+    is_piece = (size >= SPECK) & (left > 0) & (top > 0) & (left + across < on.shape[1]) & (top + down < on.shape[0])
+    is_piece[0] = False
+    touches = np.zeros(many, bool)
+    touches[np.unique(pieces[_wider(taken, GAP)])] = True
+    own = is_piece & touches
+    if not own.any() or np.count_nonzero(is_piece & ~touches) > OTHERS * np.count_nonzero(own) or size[own].sum() > np.count_nonzero(on):
+        return None
+    own |= touches & (size >= CRUMB) & (size < SPECK)
+    own[0] = False
+    wider = mask.copy()
+    wider[part] = np.maximum(wider[part], _wider(own[pieces], 3))
+    return wider
+
+
 @dataclass
 class LeftOver:
     """`aside`: a mark as large as the photo of all that stands there and is no ground; `box`: the largest piece of it that is the thing's own, left, top, right, bottom, or None."""

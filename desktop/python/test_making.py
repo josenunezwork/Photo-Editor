@@ -5,6 +5,7 @@ import cv2
 import numpy as np
 
 import cg
+from cg import in_place
 from cg.printing import _clockwise, _corners
 
 
@@ -85,6 +86,41 @@ class Corners(unittest.TestCase):
     def test_a_place_may_be_given_from_any_of_its_corners(self):
         for place in ((10, 20, 90, 80), (90, 80, 10, 20), (90, 20, 10, 80)):
             self.assertEqual(_corners(place), [[10, 20], [90, 20], [90, 80], [10, 80]])
+
+
+class Places(unittest.TestCase):
+    def test_the_mask_of_an_old_print_tells_its_size_middle_slant_and_bow(self):
+        word = cv2.putText(np.zeros((400, 600), np.uint8), 'MORNING', (80, 210), cv2.FONT_HERSHEY_DUPLEX, 3, 1, 9)
+        ys, xs = np.mgrid[0:400, 0:600].astype(np.float32)
+        x, y, wide, high = cv2.boundingRect(word)
+        middle = x + wide / 2, y + high / 2
+        for slant, bow in ((0, 0), (0.2, 0), (-0.3, 0), (0, 0.06), (0.1, -0.05)):
+            lower = slant * (xs - middle[0]) + bow * wide * (2 * (xs - middle[0]) / wide) ** 2
+            old = in_place.old_print(cv2.remap(word, xs, ys - lower, cv2.INTER_NEAREST).astype(np.float32), (400, 600))
+            with self.subTest(slant=slant, bow=bow):
+                np.testing.assert_allclose((old.slant, old.bow), (slant, bow), atol=0.03)
+                np.testing.assert_allclose((*old.middle, old.wide, old.high), (*middle, wide, high), atol=12)
+        self.assertIsNone(in_place.old_print(np.zeros((400, 600)), (400, 600)))
+        # A round mark alone has no lines that could lean.
+        disc = in_place.old_print(cv2.circle(np.zeros((400, 600), np.uint8), (300, 200), 60, 1, -1).astype(np.float32), (400, 600))
+        self.assertEqual((disc.slant, disc.bow, disc.upright), (0, 0, 0))
+
+
+class Frames(unittest.TestCase):
+    def test_a_frame_and_a_mat_lie_around_the_whole_picture(self):
+        img = painted(80, 60, lambda x, y: 40 + x)
+        made = cg.frame(img, 5, color='#102030', mat=10)
+        self.assertEqual((made.shape, made.ok), ((90, 110, 4), True), made.why)
+        np.testing.assert_array_equal(made[15:-15, 15:-15], img)
+        self.assertEqual([made[2, 50].tolist(), made[10, 50].tolist()], [[16, 32, 48, 255], [255, 255, 255, 255]])
+        within = cg.frame(img, 5, mat=5, inside=True)
+        self.assertEqual((within.shape, within[30, 2, 0], within[30, 7, 0]), (img.shape, 0, 255))
+
+    def test_a_mat_that_nobody_sees_is_told(self):
+        white, gray = np.full((60, 80, 4), 255, np.uint8), painted(80, 60, lambda x, y: 90 + 0 * x)
+        self.assertRegex(cg.frame(white, 5, mat=10).why, 'color of the mat')
+        self.assertRegex(cg.frame(gray, 0, mat=10).why, 'white page')
+        self.assertEqual([cg.frame(white, 5, mat=10).ok, cg.frame(gray, 0, mat=10).ok, cg.frame(gray, 0, mat=10, mat_color='#204060').ok, cg.frame(white, 5).ok], [False, False, True, True])
 
 
 class Light(unittest.TestCase):

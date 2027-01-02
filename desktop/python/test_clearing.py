@@ -162,6 +162,24 @@ class Clearing(Clears):
         white = np.full((HIGH, WIDE, 4), 255, np.uint8)
         self.assertTrue(check.rest(standing(white, DISC), white, near(DISC, 20).astype(np.float32)).ok)
 
+    def test_parts_of_letters_that_the_mask_left_out_come_back_as_a_wider_mask_and_not_as_a_patch(self):
+        half = LETTERS * ~((XS > 260) & (YS > 140))
+        for name, ground, color in (('glaze', GLAZE, (40, 70, 160)), ('sand', SAND, (70, 60, 50)), ('wall', WALL, (245, 245, 240)), ('boards', BOARDS, (250, 250, 250))):
+            photo = standing(ground, LETTERS, color)
+            with self.subTest(ground=name):
+                made, _ = self.cleared(photo, half, ground, shadow=False)
+                self.assertFalse(made.ok)
+                self.assertRegex(made.why, r'left out of the mask and still stand at \(\d+.* with the mask \.wider, which has them\.$')
+                self.assertGreater((made.wider >= 0.5)[LETTERS > 0].mean(), 0.97)
+                self.assertFalse(((made.wider >= 0.5) & ~near(LETTERS, 8)).any())
+                again, _ = self.cleared(photo, made.wider, ground, shadow=False)
+                self.assertIsNone(again.wider)
+                # Of boards in the rim of a mask the check of what was left says that they still stand there.
+                self.assertTrue(again.ok or name == 'boards', again.why)
+        # Specks of the ground itself, and a mask with a wide rim, are nothing that was left.
+        for ground, place in ((GLAZE, LETTERS), (GLAZE, near(LETTERS, 9).astype(np.float32)), (BOARDS, DISC), (SAND, THING)):
+            self.assertIsNone(self.cleared(standing(ground, place), place, ground, shadow=False)[0].wider)
+
     def test_lines_that_end_at_the_rim_show_also_where_the_photo_ends(self):
         # The place lies at the left edge of the photo: its lines come in from the right alone.
         place = ((XS < 120) & (YS > 60) & (YS < 240)).astype(np.float32)

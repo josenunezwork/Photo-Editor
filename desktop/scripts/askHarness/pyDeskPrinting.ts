@@ -10,7 +10,7 @@ import type { NamedAnswer, NamedTool } from '../pydesk/deskToolsPort';
 import { areaOf, asPicture, bytesOf, isColor, isIn, isMaskOf, isOneOf, maskIn, MOST_SIDE, refused, toldBy, type Refusals } from './pyDeskPictures';
 
 /** Goes into the print of each call: raise it when a function behind these gives something else, or old answers are given out for new ones. */
-const MADE = 3;
+const MADE = 4;
 
 const SIX = 'its body without handle and lid: top left, top middle, top right, bottom right, bottom middle, bottom left. The middle ones lie on the front edge, where it bows towards you';
 const PRINT_REFUSED: Refusals = [
@@ -40,8 +40,8 @@ const WAYS = ['flat', 'round', 'cloth'] as const, GROUNDS = [null, 'stays', 'gon
 const isCorner = (one: unknown): one is Corner => Array.isArray(one) && one.length === 2 && one.every((side) => isIn(side, -MOST_SIDE, MOST_SIDE));
 
 /** The kit counts a place on a face in shares of it, and here every place counts the pixels of the photo. `wide`: how many of them the face has across there. */
-function shareOn(photo: Picture, corners: readonly Corner[], on: (typeof WAYS)[number], at: Corner | null, isRight: boolean): { readonly at: Corner; readonly wide: number } | null {
-  const face = faceOf(photo, corners, on === 'cloth' ? 'asGiven' : on, isRight), found = at ? face.shareAt(...at) : [0.5, 0.5] as const;
+function shareOn(photo: Picture, corners: readonly Corner[], on: (typeof WAYS)[number], at: Corner | null, isRight: boolean, isJust: boolean): { readonly at: Corner; readonly wide: number } | null {
+  const face = faceOf(photo, corners, on === 'cloth' || isJust ? 'asGiven' : on, isRight), found = at ? face.shareAt(...at) : [0.5, 0.5] as const;
   if (!found) return null;
   const [share, down] = found, along = (from: Corner, to: Corner): Corner => [from[0] + (to[0] - from[0]) * down, from[1] + (to[1] - from[1]) * down];
   const [left, right] = on === 'round' ? [along(corners[0]!, corners[5]!), along(corners[2]!, corners[3]!)] : [face.point(0, down), face.point(1, down)], across: Corner = [right[0] - left[0], right[1] - left[1]], wide = Math.hypot(...across);
@@ -50,20 +50,20 @@ function shareOn(photo: Picture, corners: readonly Corner[], on: (typeof WAYS)[n
   return isIn(own, 0, 1) && isIn(down, 0, 1) ? { at: [own, down], wide } : null;
 }
 
-const printTool: NamedTool = ({ anyway, at, face, front, ground, on, size }, [photo, mark, before, ...more]) => {
-  if (!photo || !mark || more.length || typeof anyway !== 'boolean' || typeof front !== 'boolean' || (front ? !isMaskOf(before, photo) : before !== undefined) || !isOneOf(on, WAYS) || !isOneOf(ground, GROUNDS)) return null;
+const printTool: NamedTool = ({ anyway, at, face, front, ground, just, on, size }, [photo, mark, before, ...more]) => {
+  if (!photo || !mark || more.length || typeof anyway !== 'boolean' || typeof front !== 'boolean' || typeof just !== 'boolean' || (just && on === 'round') || (front ? !isMaskOf(before, photo) : before !== undefined) || !isOneOf(on, WAYS) || !isOneOf(ground, GROUNDS)) return null;
   if (!Array.isArray(face) || face.length !== (on === 'round' ? 6 : 4) || !face.every(isCorner) || !(at === null || isCorner(at)) || !(isOneOf(size, SIZES) || isIn(size, 1, MOST_SIDE))) return null;
   return {
-    args: { made: MADE, anyway, at, face, front, ground, on, size },
+    args: { made: MADE, anyway, at, face, front, ground, just, on, size },
     make: ([own, logo, over]) => {
       const of = asPicture(own!), isWidth = typeof size === 'number';
       const work = (isRight: boolean, doubts: readonly string[] = []): NamedAnswer => {
         const notes: string[] = [];
         let isFaint = false;
-        const there = at || isWidth ? shareOn(of, face, on, at, isRight) : null, width = isWidth && there ? size / there.wide : 0;
+        const there = at || isWidth ? shareOn(of, face, on, at, isRight, just) : null, width = isWidth && there ? size / there.wide : 0;
         if (at && !there) return refused(`at=(${at.join(', ')}) lies beside that face.`);
         if (width > 1) return refused(`The face is only about ${Math.round(there!.wide).toString()} pixels wide there.`);
-        const how: PrintOptions = { on, ...(isWidth ? { width: Math.max(0.03, width) } : { size }), ...(at ? { at: there!.at } : {}), ...(ground ? { ground } : {}), ...(over ? { keep: maskIn(of, over).cut('what lies over it', true) } : {}), ...(isRight ? { anyway: true } : {}) };
+        const how: PrintOptions = { on, ...(just ? { just } : {}), ...(isWidth ? { width: Math.max(0.03, width) } : { size }), ...(at ? { at: there!.at } : {}), ...(ground ? { ground } : {}), ...(over ? { keep: maskIn(of, over).cut('what lies over it', true) } : {}), ...(isRight ? { anyway: true } : {}) };
         const made = printOn(of, asPicture(logo!), face, how, (words) => {
           isFaint ||= FAINT.test(words);
           const room = /only room for ([\d.]+) of the width/u.exec(words)?.[1], note = toldBy(NOTES, words) ?? (room && `There was room for only about ${Math.round(Number(room) * there!.wide).toString()} pixels of width.`);
