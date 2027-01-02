@@ -66,7 +66,8 @@ class FakeDesk:
             words = args['words']
             if self.no_finder:
                 return {'ok': True, 'value': {'noFinder': 'This Mac has no finder by words.'}}, []
-            items = self.known.get(words, [])
+            raw_items = self.known.get(words, [])
+            items = raw_items(given[0]) if callable(raw_items) else raw_items
             things, masks = [], []
             for entry in items:
                 mask, sure, why = entry if isinstance(entry, tuple) else (entry, True, '')
@@ -237,8 +238,11 @@ class PartsTest(unittest.TestCase):
         desk = FakeDesk({'words': [words], 'badge': [badge_found]})
         with mock.patch.object(link, 'desk', desk):
             res, _ = _quiet(lambda: cg.parts(img, ['words', 'badge', 'the rest']))
-        self.assertTrue(res.ok, res.why)
         badge_layer = res[1]
+        self.assertTrue(badge_layer.ok, badge_layer.why)
+        # Large 32% badge hole in "the rest" still obeys large-hole limits instead of silently filling.
+        self.assertFalse(res[2].ok)
+        self.assertIn('hidden, not filled', res[2].why)
         # Inside the badge (away from its outer soft edge), NO holes and NO letter outlines remain.
         inner = np.zeros((H, W), bool)
         inner[56:124, 46:194] = True
@@ -254,6 +258,197 @@ class PartsTest(unittest.TestCase):
         comp = parts_mod._composite(res, (H, W))
         self.assertLessEqual(int(np.abs(comp[..., :3].astype(np.int16) - img[..., :3].astype(np.int16)).max()), 2)
 
+    def test_flat_badge_jpeg_tight_mask_small_dot_and_multi_owner(self):
+        navy = np.array([30, 52, 128], np.float32)
+        cream = np.array([236, 229, 216], np.float32)
+        white = np.array([248, 248, 244], np.float32)
+        badge = _soft_rect(40, 50, 200, 130, blur=0.8)
+        inner = np.zeros((H, W), bool)
+        inner[56:124, 46:194] = True
+
+        # 1. JPEG Q=90 poster: flat badge stays clean (no letter outline); any small rim drift is allowed and reported.
+        words_u8 = np.zeros((H, W), np.uint8)
+        cv2.putText(words_u8, 'SALE', (54, 106), cv2.FONT_HERSHEY_DUPLEX, 1.55, 255, 4, cv2.LINE_AA)
+        words = words_u8.astype(np.float32) / 255.0
+        raw_img = _compose_scene([(cream, np.ones((H, W), np.float32)), (navy, badge), (white, words)])
+        _, enc = cv2.imencode('.jpg', cv2.cvtColor(raw_img[..., :3], cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 90])
+        jpg_img = np.dstack([cv2.cvtColor(cv2.imdecode(enc, cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB), np.full((H, W), 255, np.uint8)])
+        with mock.patch.object(link, 'desk', FakeDesk({'words': [words], 'badge': [np.where(words >= 0.5, 0.0, badge)]})):
+            res_jpg, _ = _quiet(lambda: cg.parts(jpg_img, ['words', 'badge', 'the rest']))
+        self.assertTrue(res_jpg[1].ok, res_jpg[1].why)
+        self.assertEqual(int((res_jpg[1].img[inner, 3] < 255).sum()), 0)
+        jpg_diff = np.abs(res_jpg[1].img[inner, :3].astype(np.int16) - navy.astype(np.int16)).max(axis=-1)
+        self.assertEqual(int((jpg_diff > 15).sum()), 0)
+        self.assertIn('differs from the photo', res_jpg.why)
+        self.assertNotIn('soft edges differ', res_jpg.why)
+
+        # 2. Tight binary word mask (missing <0.5 AA halo): badge stays clean and front words absorb the fringe.
+        words_hard = (words >= 0.5).astype(np.float32)
+        with mock.patch.object(link, 'desk', FakeDesk({'words': [words_hard], 'badge': [np.where(words_hard >= 0.5, 0.0, badge)]})):
+            res_tight, _ = _quiet(lambda: cg.parts(raw_img, ['words', 'badge', 'the rest']))
+        self.assertTrue(res_tight[1].ok, res_tight[1].why)
+        tight_diff = np.abs(res_tight[1].img[inner, :3].astype(np.int16) - navy.astype(np.int16)).max(axis=-1)
+        self.assertEqual(int((tight_diff > 15).sum()), 0)
+
+        # 3. Small punctuation dot (<16 px) in "hi.": zero transparent holes left inside the badge.
+        dot_u8 = np.zeros((H, W), np.uint8)
+        cv2.putText(dot_u8, 'hi.', (75, 102), cv2.FONT_HERSHEY_SIMPLEX, 0.7, 255, 1, cv2.LINE_AA)
+        dot_words = dot_u8.astype(np.float32) / 255.0
+        img_dot = _compose_scene([(cream, np.ones((H, W), np.float32)), (navy, badge), (white, dot_words)])
+        with mock.patch.object(link, 'desk', FakeDesk({'words': [dot_words], 'badge': [np.where(dot_words >= 0.5, 0.0, badge)]})):
+            res_dot, _ = _quiet(lambda: cg.parts(img_dot, ['words', 'badge', 'the rest']))
+        self.assertEqual(int((res_dot[1].img[inner, 3] < 255).sum()), 0)
+        self.assertEqual(int(np.abs(res_dot[1].img[inner, :3].astype(np.int16) - navy.astype(np.int16)).max()), 0)
+
+        # 4. Overlapping front layers ("GO" over red disc over navy badge): both flat parts fill cleanly and reconstruct.
+        disc = _soft_disc(100, 90, 18, blur=1.2)
+        go_u8 = np.zeros((H, W), np.uint8)
+        cv2.putText(go_u8, 'GO', (80, 102), cv2.FONT_HERSHEY_DUPLEX, 1.4, 255, 4, cv2.LINE_AA)
+        go = go_u8.astype(np.float32) / 255.0
+        img_multi = _compose_scene([(cream, np.ones((H, W), np.float32)), (navy, badge), (RED, disc), (white, go)])
+        desk_m = FakeDesk({'words': [go], 'dot': [disc], 'badge': [np.where((go >= 0.5) | (disc >= 0.5), 0.0, badge)]})
+        with mock.patch.object(link, 'desk', desk_m):
+            res_m, _ = _quiet(lambda: cg.parts(img_multi, ['words', 'dot', 'badge', 'the rest']))
+        self.assertTrue(res_m[1].ok, res_m[1].why)
+        self.assertTrue(res_m[2].ok, res_m[2].why)
+        self.assertNotIn('soft edges differ', res_m.why)
+
+    def test_shaded_wall_is_not_flat_and_large_hole_on_flat_wall_stays_clear(self):
+        yy, xx = np.mgrid[:H, :W].astype(np.float32)
+        wall = np.dstack([np.clip(200 + 0.07 * xx, 0, 255), np.clip(198 + 0.07 * xx, 0, 255), np.clip(190 + 0.07 * xx, 0, 255)])
+        big = _soft_rect(30, 15, 210, 165, blur=0.0)
+        img_shaded = _compose_scene([(wall, np.ones((H, W), np.float32)), (RED, big)])
+        img_solid = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (RED, big)])
+        for img_case in (img_shaded, img_solid):
+            desk = FakeDesk({'big': [big]})
+            with mock.patch.object(link, 'desk', desk):
+                res, _ = _quiet(lambda: cg.parts(img_case, ['big', 'the rest']))
+            self.assertFalse(res.ok)
+            self.assertFalse(res[1].ok)
+            self.assertIn('hidden, not filled', res[1].why)
+            self.assertEqual(int(res[1].img[90, 120, 3]), 0)
+            self.assertEqual(float(res[1].guessed.max()), 0.0)
+
+    def test_semi_transparent_input_preserves_alpha_and_guards_corruption(self):
+        img_t = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (RED, _soft_disc(80, 90, 30, blur=0.0))])
+        img_t[:, :80, 3] = 128
+        img_t[:, :30, 3] = 0
+        disc_t = _soft_disc(80, 90, 30, blur=0.0)
+        with mock.patch.object(link, 'desk', FakeDesk({'disc': [disc_t]})):
+            res, _ = _quiet(lambda: cg.parts(img_t, ['disc', 'the rest'], fill='none'))
+        self.assertTrue(res.ok, res.why)
+        comp = parts_mod._composite(res, (H, W))
+        semi = img_t[..., 3] == 128
+        self.assertEqual(int(comp[semi, 3].min()), 128)
+        self.assertEqual(int(comp[semi, 3].max()), 128)
+        self.assertEqual(int(comp[img_t[..., 3] == 0, 3].max()), 0)
+        self.assertEqual(set(res[0].img[semi & (disc_t > 0.5), 3].tolist()), {128})
+        # Tampering semi-transparent alpha must trip the reconstruction guard.
+        res[0].img[90, 60, 3] = 255
+        ok, reasons = parts_mod._measure_reconstruction(img_t, res)
+        self.assertFalse(ok)
+        self.assertTrue(any('opacity' in r for r in reasons))
+
+    def test_thin_seams_go_to_fitting_neighbour_and_covered_part_goes_to_left(self):
+        # Two adjacent colored rectangles separated by a 2px gap in their masks on a green background.
+        left_true = np.zeros((H, W), np.float32)
+        right_true = np.zeros((H, W), np.float32)
+        left_true[40:140, 40:120] = 1.0
+        right_true[40:140, 120:200] = 1.0
+        img = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (RED, left_true), (BLUE, right_true)])
+        # Masks leave a 2px seam at x=119..120 (x=119 is RED, x=120 is BLUE).
+        left_mask = np.zeros((H, W), np.float32)
+        right_mask = np.zeros((H, W), np.float32)
+        left_mask[40:140, 40:119] = 1.0
+        right_mask[40:140, 121:200] = 1.0
+        with mock.patch.object(link, 'desk', FakeDesk({'left': [left_mask], 'right': [right_mask]})):
+            res, _ = _quiet(lambda: cg.parts(img, ['left', 'right', 'the rest'], fill='none'))
+        self.assertTrue(res.ok, res.why)
+        # Seam column x=119 goes to red 'left', x=120 goes to blue 'right', and 'the rest' gets zero pixels in the seam.
+        self.assertEqual(int(res[0].img[50:130, 119, 3].min()), 255)
+        self.assertEqual(int(res[1].img[50:130, 120, 3].min()), 255)
+        self.assertEqual(int(res[2].img[50:130, 119:121, 3].max()), 0)
+
+        # Duplicate soft-edged part must be dropped into .left rather than exported as a 1px wireframe.
+        disc = _soft_disc(120, 90, 34, blur=1.2)
+        img_d = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (RED, disc)])
+        with mock.patch.object(link, 'desk', FakeDesk({'first': [disc], 'second': [disc]})):
+            dup, _ = _quiet(lambda: cg.parts(img_d, ['first', 'second', 'the rest'], fill='none'))
+        self.assertEqual([one.name for one in dup], ['first', 'the rest'])
+        self.assertEqual([layer['name'] for layer, _ in dup.doc._layers], ['the rest', 'first'])
+        self.assertEqual([one.name for one in dup.left], ['second'])
+        self.assertIn('already covered', dup.left[0].why)
+        self.assertFalse(dup.ok)
+
+    def test_swallowed_part_separates_in_own_box_or_reports_both_names(self):
+        # Stacked backpack (y=25..88) above suitcase (y=88..155), with a 2px swallowed fringe below suitcase.
+        pack = _soft_rect(70, 25, 170, 88, blur=0.0)
+        case = _soft_rect(70, 88, 170, 155, blur=0.0)
+        merged = np.maximum(pack, _soft_rect(68, 88, 172, 157, blur=0.0))
+        img = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (BLUE, case), (RED, pack)])
+
+        # 1. Own-box re-search succeeds: full image returns swallowed merged mask; cropped box returns only the pack.
+        def find_pack_split(given_img):
+            if given_img.shape[:2] == (H, W):
+                return [merged]
+            ch, cw = given_img.shape[:2]
+            m = np.zeros((ch, cw), np.float32)
+            # Inside the backpack's own crop, find the red pixels.
+            m[given_img[..., 0] > 150] = 1.0
+            return [m]
+
+        def find_case_split(given_img):
+            if given_img.shape[:2] == (H, W):
+                return [case]
+            ch, cw = given_img.shape[:2]
+            m = np.zeros((ch, cw), np.float32)
+            m[given_img[..., 2] > 150] = 1.0
+            return [m]
+
+        with mock.patch.object(link, 'desk', FakeDesk({'backpack': find_pack_split, 'suitcase': find_case_split})):
+            res_ok, _ = _quiet(lambda: cg.parts(img, ['backpack', 'suitcase', 'the rest'], fill='none'))
+        self.assertEqual([one.name for one in res_ok], ['backpack', 'suitcase', 'the rest'])
+        self.assertEqual(res_ok.left, [])
+        self.assertGreater(int((res_ok[0].img[..., 3] == 255).sum()), 5000)
+        self.assertGreater(int((res_ok[1].img[..., 3] == 255).sum()), 5000)
+        self.assertTrue(res_ok.ok, res_ok.why)
+
+        # 2. Own-box re-search fails: reports which two could not be told apart and drops covered suitcase to .left.
+        def find_pack_stuck(given_img):
+            return [merged] if given_img.shape[:2] == (H, W) else []
+
+        with mock.patch.object(link, 'desk', FakeDesk({'backpack': find_pack_stuck, 'suitcase': [case]})):
+            res_fail, _ = _quiet(lambda: cg.parts(img, ['backpack', 'suitcase', 'the rest'], fill='none'))
+        self.assertFalse(res_fail.ok)
+        self.assertEqual([one.name for one in res_fail], ['backpack', 'the rest'])
+        self.assertEqual([one.name for one in res_fail.left], ['suitcase'])
+        self.assertIn('could not tell "backpack" and "suitcase" apart', res_fail.why)
+        self.assertIn('could not tell "backpack" and "suitcase" apart', res_fail.left[0].why)
+
+    def test_each_splits_singular_ambiguous_matches(self):
+        s1, s2, s3 = _soft_disc(50, 90, 15, 0.8), _soft_disc(120, 90, 15, 0.8), _soft_disc(190, 90, 15, 0.8)
+        img = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (RED, s1), (BLUE, s2), (RED, s3)])
+        amb = FakeDesk({'stone': [(s1, False, '3 things can be “stone”.'), (s2, False, '3 things can be “stone”.'), (s3, False, '3 things can be “stone”.')]})
+        with mock.patch.object(link, 'desk', amb):
+            res, _ = _quiet(lambda: cg.parts(img, ['stone', 'the rest'], each=True, fill='none'))
+        self.assertEqual([one.name for one in res], ['stone 1', 'stone 2', 'stone 3', 'the rest'])
+        self.assertTrue(res.ok, res.why)
+
+    def test_wide_gap_concave_hole_still_flags_hidden_not_filled(self):
+        # Floor at the bottom with a semicircular bay around a bottle, leaving a 10px gap (> GAP_BRIDGE=6).
+        yy, xx = np.mgrid[:H, :W]
+        bottle = _soft_rect(100, 30, 140, 150, blur=0.0)
+        floor_true = np.zeros((H, W), np.float32)
+        floor_true[120:180, :] = 1.0
+        # Finder's floor mask stops 10px away from the bottle (creating a gap > 6px).
+        gap_cut = (yy >= 115) & (yy <= 160) & (xx >= 90) & (xx <= 150)
+        floor_found = np.where(gap_cut, 0.0, floor_true)
+        img = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (BLUE, floor_true), (RED, bottle)])
+        with mock.patch.object(link, 'desk', FakeDesk({'bottle': [bottle], 'floor': [floor_found]})):
+            res, _ = _quiet(lambda: cg.parts(img, ['bottle', 'floor']))
+        self.assertFalse(res[1].ok)
+        self.assertIn('hidden, not filled', res[1].why)
+
     def test_depth_order_warns_when_reversed_and_is_silent_when_right(self):
         # Partial overlap: RED disc is actually in front of BLUE square.
         square = _soft_rect(50, 40, 150, 140, blur=0.0)
@@ -266,7 +461,7 @@ class PartsTest(unittest.TestCase):
         self.assertNotIn('looks in front', right.why)
         self.assertIn('looks in front', wrong[1].why)
         self.assertFalse(wrong.ok)
-        # Enclosed: YELLOW mark sits ON the BLUE square, caller puts square before mark.
+        # Enclosed: YELLOW mark sits ON the BLUE square, caller puts square before mark -> mark dropped to .left with warning.
         mark = _soft_disc(100, 90, 12, blur=0.0)
         img_in = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (BLUE, square), (YELLOW, mark)])
         desk_in = FakeDesk({'square': [square], 'mark': [mark]})
@@ -274,18 +469,22 @@ class PartsTest(unittest.TestCase):
             right_in, _ = _quiet(lambda: cg.parts(img_in, ['mark', 'square', 'the rest'], fill='none'))
             wrong_in, _ = _quiet(lambda: cg.parts(img_in, ['square', 'mark', 'the rest'], fill='none'))
         self.assertNotIn('looks in front', right_in.why)
-        self.assertIn('looks in front', wrong_in[1].why)
-        # Duplicate: two names resolve to the same region -> flagged clearly instead of "hidden, not filled".
+        self.assertEqual([one.name for one in wrong_in.left], ['mark'])
+        self.assertIn('looks in front', wrong_in.left[0].why)
+        self.assertIn('looks in front', wrong_in.why)
+        self.assertFalse(wrong_in.ok)
+        # Duplicate: two names resolve to the same region -> dropped into .left with "already covered".
         desk_dup = FakeDesk({'first': [disc], 'second': [disc]})
         with mock.patch.object(link, 'desk', desk_dup):
             dup, _ = _quiet(lambda: cg.parts(img_ov, ['first', 'second', 'the rest'], fill='none'))
-        self.assertIn('already covered', dup[1].why)
-        self.assertFalse(dup[1].ok)
+        self.assertEqual([one.name for one in dup.left], ['second'])
+        self.assertIn('already covered', dup.left[0].why)
+        self.assertFalse(dup.ok)
 
     def test_doc_sheet_save_and_wrong_calls(self):
         disc = _soft_disc(120, 90, 22, blur=0.8)
         img = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (RED, disc)])
-        desk = FakeDesk({'red disc': [disc]})
+        desk = FakeDesk({'red disc': [disc], 'parts sheet': [disc]})
         with tempfile.TemporaryDirectory() as tmp:
             was = os.getcwd()
             os.chdir(tmp)
@@ -299,9 +498,24 @@ class PartsTest(unittest.TestCase):
                     fb = parts_mod._fallback_sheet([parts_mod._SheetItem(one.name, one.img) for one in res])
                     self.assertEqual(int(fb[..., 3].min()), 255)
                     files = res.save('scene')
+                    # Part named "parts sheet" must never collide with or be overwritten by "parts_sheet.png".
+                    res_col, _ = _quiet(lambda: cg.parts(img, ['parts sheet', 'the rest'], fill='none'))
+                    col_files = res_col.save('parts')
                 self.assertEqual(files, ['red_disc.png', 'the_rest.png', 'scene.psd', 'scene_sheet.png'])
                 for fname in files:
                     self.assertTrue(os.path.isfile(fname), fname)
+                self.assertEqual(len(set(col_files)), len(col_files))
+                part_disk = cv2.imread(os.path.join(tmp, col_files[0]), cv2.IMREAD_UNCHANGED)
+                sheet_disk = cv2.imread(os.path.join(tmp, col_files[-1]), cv2.IMREAD_UNCHANGED)
+                self.assertEqual(part_disk.shape, (H, W, 4))
+                self.assertEqual(sheet_disk.shape, res_col.sheet.shape)
+                # All-transparent image raises WrongCall before writing partial files.
+                blank = np.zeros((40, 40, 4), np.uint8)
+                with mock.patch.object(link, 'desk', desk):
+                    res_blank, _ = _quiet(lambda: cg.parts(blank, ['the rest'], fill='none'))
+                with self.assertRaises(cg.WrongCall):
+                    res_blank.save('blank')
+                self.assertFalse(os.path.exists(os.path.join(tmp, 'the_rest.png')) and os.path.exists(os.path.join(tmp, 'blank.psd')))
             finally:
                 os.chdir(was)
         for bad in (
