@@ -24,7 +24,7 @@ export interface DeskTools {
   readonly cutout: (photo: DeskPicture, asked: { readonly words: string | null; readonly box: Place | null }, signal: AbortSignal) => Promise<DeskAnswer>;
   /** Tools beside those two, each called by its own key; or how they are loaded. */
   readonly more?: MoreTools | (() => Promise<MoreTools>);
-  readonly close: () => void;
+  readonly close: () => void | Promise<void>;
 }
 /** Tools that take long to load, loaded for the first call that no kept answer is there for. */
 export function lateTools(name: string, load: () => Promise<DeskTools>): DeskTools {
@@ -35,7 +35,7 @@ export function lateTools(name: string, load: () => Promise<DeskTools>): DeskToo
     find: async (...asked) => (await loaded()).find(...asked),
     cutout: async (...asked) => (await loaded()).cutout(...asked),
     more: async () => { const { more = {} } = await loaded(); return typeof more === 'function' ? more() : more; },
-    close: () => { void loading?.then((tools) => { tools.close(); }, () => undefined); },
+    close: () => loading?.then((tools) => tools.close(), () => undefined),
   };
 }
 /** Its words are meant for the cell. What any other error says stays with the app. */

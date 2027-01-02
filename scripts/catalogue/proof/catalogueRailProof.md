@@ -1,5 +1,7 @@
 # Rail extrusion for cohort-masked catalogue artwork
 
+Result files and trial scripts named here that are not in this folder are in git history. Read one with `git show 3460a750a6:scripts/catalogue/proof/FILE`.
+
 ## Pre-mortem
 
 | Failure | Prevention or detection |
@@ -76,7 +78,7 @@ digests matched all 48 archive digests. Chromium at 1,440 × 900 opened both
 the 0083 and 0640 whole images with Enter and both 492 × 720 crop sheets by
 mouse. The images came from real 1,000 × 1,000 catalogue sources. The browser
 and its private Vite server were stopped after the check.
-[Measurements and artifact digests](catalogueRailResults.json)
+Measurements and artifact digests (`catalogueRailResults.json`)
 
 ## Visible failure modes
 

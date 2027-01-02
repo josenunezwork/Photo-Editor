@@ -6,6 +6,7 @@ import { isCutsOnly } from '@/lib/automation/programBox/isCutsOnly';
 import { isKeptName, KEPT, KEPT_LIST, nameOfOut, type KeptSaid } from '@/lib/automation/programBox/keptNames';
 import type { CountedAs } from '@/lib/automation/programBox/seenUnit';
 import { CAREFUL } from '@/lib/automation/programBox/seenWords';
+import { isStandInAnswer } from '@/lib/automation/programBox/standIn';
 import { noWords, textOf } from '@/lib/automation/programBox/wordFiles';
 
 import { Doc, neverPainted } from './kit';
@@ -179,7 +180,7 @@ export function makeCommands(its: KitFolder, { desk: isDesk = true, front = 3, i
     for (let depth = 0; laid.some(({ groups }) => groups.length > depth); depth += 1) for (const path of new Set(laid.filter(({ groups }) => groups.length > depth).map(({ groups }) => JSON.stringify(groups.slice(0, depth + 1))))) {
       doc.group(laid.filter(({ groups }) => groups.length > depth && JSON.stringify(groups.slice(0, depth + 1)) === path).map(({ layer }) => layer), (JSON.parse(path) as string[]).at(-1)!);
     }
-    return doc.startHere();
+    return doc.startHere(() => hadStandIn);
   };
   const openFile = async (path?: string): Promise<Doc> => {
     if (path === undefined) return openPicture();
@@ -319,7 +320,7 @@ export function makeCommands(its: KitFolder, { desk: isDesk = true, front = 3, i
   const given = folder.names.filter((name) => !isKeptName(name) && !isPlanName(name)), shelf = folder.names.includes(KEPT_LIST) ? keepFor(folder, () => hadStandIn) : null, desk = isDesk ? shelf : null, ask = folder.ask?.bind(folder);
   /** From here on what this program makes may hold something that is not made yet. */
   let hadStandIn = false;
-  const asked: AskTool | undefined = ask && (async (...question) => { const came = await ask(...question); if (typeof came.header.refused !== 'string' && typeof came.header.step !== 'string') hadStandIn = true; return came; });
+  const asked: AskTool | undefined = ask && (async (...question) => { const came = await ask(...question); if (isStandInAnswer(came)) hadStandIn = true; return came; });
   /** A mask is as good as the thing cut out along it, wherever one is asked for. */
   const cutFirst = (value: unknown): unknown => (value instanceof Mask ? value.cut() : Array.isArray(value) ? value.map(cutFirst) : typeof value === 'object' && value !== null && 'keep' in value && !('data' in value) ? { ...value, keep: cutFirst(value.keep) } : value);
   const withMasks = (all: Record<string, unknown>): Record<string, unknown> => ({ ...all, ...Object.fromEntries(TAKE_THINGS.map((name) => [name, (...given: unknown[]): unknown => (all[name] as (...now: unknown[]) => unknown)(...given.map(cutFirst))])) });

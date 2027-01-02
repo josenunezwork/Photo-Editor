@@ -18,7 +18,8 @@ import { keptIn, picturesFor, programIn, promptFor, PROGRAMS_AFTER_A_LOOK, PROGR
 import { BY_THE_SMALL, writeProgram, WriterError, type Who, type WishJob, type WrittenProgram } from '@/lib/automation/program/writeProgram';
 import { ProgramBoxError, type Front, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { KEPT, lineKeyIn, nameOfOut } from '@/lib/automation/programBox/keptNames';
-import { forgetKeptNames, isStandInAnswer, withoutKeptNames, type KeptShelf } from '@/lib/automation/programBox/keptShelf';
+import { forgetKeptNames, withoutKeptNames, type KeptShelf } from '@/lib/automation/programBox/keptShelf';
+import { isStandInAnswer } from '@/lib/automation/programBox/standIn';
 import { namesOf } from '@/lib/automation/programBox/manyNames';
 import { seenEdge, toldPlace } from '@/lib/automation/programBox/seenUnit';
 import { sized, toldDoubt } from '@/lib/automation/askDesk/placeTold';

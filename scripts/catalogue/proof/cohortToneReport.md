@@ -1,5 +1,7 @@
 # Catalogue fill tone harmonisation
 
+Result files and trial scripts named here that are not in this folder are in git history. Read one with `git show 3460a750a6:scripts/catalogue/proof/FILE`.
+
 ## Pre-mortem
 
 | Failure | Prevention or detection |
@@ -50,7 +52,7 @@ Chromium reviewed whole pairs and native crops at 1440 × 900. Enter and mouse c
 
 The four focused tests and eight packing and catalogue tests passed. Both default catalogue paths matched 30/30 frozen PNG digests. Landing identity compared the merged main revision `dcc4e36b6` with `eda3569b9`. All 94 outputs matched, including `v2-native-3` at native Keep size. The allow-list and both difference arrays were empty. Application typecheck passed after the main refresh. Script typecheck reported the three existing diagnostics in `scripts/catalogueTone/run.ts` and `scripts/generalImageWorker/service.layerSource.process.test.ts`. The lane files were free of conflict markers.
 
-[Photographic and timing measurements](cohortToneResults.json) · [Landing identity receipt](../../engine-eval/identity-receipts/n7tone-landing.json)
+Photographic and timing measurements (`cohortToneResults.json`) · Landing identity receipt (`scripts/engine-eval/identity-receipts/n7tone-landing.json`)
 
 ## Reproduction
 

@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { constants } from 'node:fs';
+import { constants, existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
@@ -13,6 +13,9 @@ const exec = promisify(execFile);
 const here = import.meta.dirname;
 
 const DRIVERS = ['mainIdentityArm.ts', 'mainIdentityTruth.ts', 'rehearseStructuredRemoval.ts', 'removalPhysicsBank.ts'];
+/** Photographs that the saved removal cases start from. They are not in the repo. */
+const SAVED_PICTURES = ['T3-mailbox-text-02/source.png', 'T4-mailbox-text-04/source.png', 'T5-mailbox-text-39/source.png',
+  'measured-recovery/R12-source.png'];
 
 export function compareMainIdentity(base: IdentityArm, candidate: IdentityArm, allowed: ReadonlySet<string>) {
   const cases = new Set([...Object.keys(base.removals), ...Object.keys(base.catalogue)]);
@@ -109,6 +112,12 @@ async function main() {
   const allowed = new Set(values['allow-changed'] ? values['allow-changed'].split(',') : []);
   const repo = resolve(here, '../..');
   const photos = await developmentPath(values['photo-root']);
+  if (!v2Only && !catalogueOnly) {
+    const missing = SAVED_PICTURES.filter(file => !existsSync(join(photos, 'overlay-structure', file)));
+    if (missing.length) {
+      throw new Error(`These pictures are not in the repo and must be in overlay-structure/ of the photo root (${photos}). Missing: ${missing.join(', ')}.`);
+    }
+  }
   const output = await developmentPath(values.out, true);
   const preparedV1 = values.prepared && await developmentPath(values.prepared);
   const preparedV2 = values['prepared-v2'] && await developmentPath(values['prepared-v2']);

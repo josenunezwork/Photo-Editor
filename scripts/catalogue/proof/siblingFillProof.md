@@ -1,5 +1,7 @@
 # Clean sibling fills for catalogue artwork
 
+Result files and trial scripts named here that are not in this folder are in git history. Read one with `git show 3460a750a6:scripts/catalogue/proof/FILE`.
+
 **Verdict. Keep this as a review-only batch option.** Three of 275 mailbox
 photos were shop-ready in visual review, including one of the fixed 48.
 The previously reviewed catalogue path produced zero. All three sibling
@@ -59,7 +61,7 @@ Dense refinement ran on 830 pairs. Native checks ran on 25 pairs. The
 structure check ran on ten and refused seven, including six rejected
 by a local block and one detected by the aggregate check. It retained
 the three visually clean stacked drafts. The summary and per-photo
-reach are in [siblingFillResults.json](siblingFillResults.json).
+reach are in `siblingFillResults.json`.
 
 On the same frozen inputs, scheduling dense refinement by ring residual
 instead of feature inlier count increased draft coverage from five to

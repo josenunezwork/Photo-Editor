@@ -1,5 +1,7 @@
 # Catalogue rail crossings
 
+Result files and trial scripts named here that are not in this folder are in git history. Read one with `git show 3460a750a6:scripts/catalogue/proof/FILE`.
+
 **Keep `--rail-extrusion` experimental.** It restores real upright and rail segments in the red-artwork catalogue. The fixed 48-photo review found zero shop-ready results before and after.
 
 ## Pre-mortem
@@ -44,7 +46,7 @@ The focused run passed 15 tests and skipped two archived-bank tests behind their
 
 The census found at least one witness on 254 of 275 photos. It retained the fixed 48 controls and regenerated the other 193 controls whose winners could be affected. All 193 before PNG hashes matched their archived fallback hashes and all 193 routes matched. The remaining 34 cases had no witness or no delivered control. These had zero extrusions. No candidate exceeded the scope in the paired preview and native audits. The fresh replay took 35 min 50 s across three network-disabled workers. Its largest packed request was 20,524 of 32,768 characters, leaving 12,244 characters. The crossing pass added zero worker characters and requests.
 
-[Source-bound results and artifact hashes](catalogueRailCrossingResults.json)
+Source-bound results and artifact hashes (`catalogueRailCrossingResults.json`)
 
 ## Native review
 

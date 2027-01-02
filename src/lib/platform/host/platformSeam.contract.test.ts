@@ -30,7 +30,7 @@ const SHELL_SCRIPTS = ['desktop/scripts/ask/', 'desktop/scripts/askHarness/', 'd
  * The Python desk's runner: it runs from the source in a shell, too, so it may use pure code of `src/`. Three of its files go into the app. For them the
  * rule stays as it is, and nothing else of the desk may be imported by the app.
  */
-const DESK_SCRIPTS = 'desktop/scripts/pydesk/', DESK_IN_THE_APP = ['frames', 'lockedPython', 'lockTried'].map(name => `${DESK_SCRIPTS}${name}`);
+const DESK_SCRIPTS = 'desktop/scripts/pydesk/', DESK_IN_THE_APP = ['frames', 'lockedPython', 'lockTried', 'macSandbox'].map(name => `${DESK_SCRIPTS}${name}`);
 const CODE_FILE = /\.(?:[cm]?[jt]sx?)$/u;
 // The seam guards production code; a unit test or Vitest-only test fixture may install a host to exercise a capability.
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/u;
