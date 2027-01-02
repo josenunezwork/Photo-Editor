@@ -189,12 +189,22 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
   const opening = openPyDesk({ folder, photos: [...photos, ...texts], tools, signal, isStaged: true, limits: { ms: PROGRAM_MS, ...limits }, ...own }), reading = deskGuide(env, 'writer', signal);
   const [guide, desk] = await Promise.all([reading, opening]).catch(async (error: unknown) => { await opening.then((one) => one.close(), () => undefined); throw error; });
 
-  const taint: { error: Error | null } = { error: null };
+  const isToolTaint = (error: unknown): boolean => error instanceof NoAnswer && 'why' in error && error.why === 'tool-attempted';
+  const taint: { writer: Error | null; eye: Error | null } = { writer: null, eye: null };
+  let eyeAnswered = false, eyeInfluencedBest = false;
   const ask: AskModel = async (question, stop) => {
     const from = performance.now(), tell = async (usd: number, letters = 0, tokens?: AnswerTokens): Promise<void> => { record.answers.push({ to: question.to, about: question.about, usd, ms: Math.round(performance.now() - from), letters, ...(tokens ? { tokens } : {}) }); await desk.addSpent(usd); };
-    try { const answer = await send(question, stop); await tell(answer.usd, answer.text.length, answer.tokens); return answer; } catch (error) {
+    try {
+      const answer = await send(question, stop);
+      if (question.to === 'eye') eyeAnswered = true;
+      await tell(answer.usd, answer.text.length, answer.tokens);
+      return answer;
+    } catch (error) {
       await tell((error as { readonly usd?: number }).usd ?? 0);
-      if (question.to === 'writer' && error instanceof NoAnswer && 'why' in error && error.why === 'tool-attempted') taint.error = error;
+      if (isToolTaint(error)) {
+        if (question.to === 'writer') taint.writer = error as Error;
+        else taint.eye = error as Error;
+      }
       throw error;
     }
   };
@@ -338,7 +348,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     judged = standing.judged;
     tellChecked(best, isByLook ? judged : { ...judged, unseen: nobodyLooked });
     const inVain = new Set<number>(), seenCodes = new Set<string>();
-    while (used.redo < mendQuestions.redo) {
+    while (used.redo < mendQuestions.redo && !taint.writer && !taint.eye) {
       // Every stage gets one try. After one in vain it gets another for what code is certain of, or an eye sees at a normal look and can point at: of the small things none was ever mended so.
       const at = worstStage(judged.findings.filter((one) => byCode(one) || one.stage === null || !inVain.has(one.stage) || (one.weight === 2 && one.at !== null)), inVain);
       if (at === null) break;
@@ -356,11 +366,13 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
       let newer: Made;
       try { newer = await runProgram(next); } catch (error) { if (!(error instanceof Refused)) throw error; told(false, error.message); continue; }
       const finding = mainOf(findings as [Finding, ...Finding[]]), isCertain = byCode(finding), fresh = isByLook && !isCertain ? await heldBeside(older, newer, finding) : await held(newer), now = fresh.judged;
+      if (taint.writer || taint.eye) break;
       const of = (all: Judged): number => weightOf(isCertain ? all.findings.filter(byCode) : all.findings), isLess = now !== null && now.unseen === null && of(now) < of(before);
       // What code is certain of needs no eye to be better; it is only not to be paid for with a picture that is worse.
       const isKept = isLess && (!isCertain || await eye.compare(wish, older, newer, finding, signal) !== 'worse');
+      if (taint.writer || taint.eye) break;
       told(isKept, isKept ? 'Less speaks against it.' : isLess || now === null ? 'It was not seen to be better, or the picture was worse.' : 'No less speaks against it.');
-      if (isKept) { best = newer; standing = { measured: fresh.measured, judged: now }; judged = now; tellChecked(best, isByLook ? judged : { ...judged, unseen: nobodyLooked }); }
+      if (isKept) { if (eyeAnswered) eyeInfluencedBest = true; best = newer; standing = { measured: fresh.measured, judged: now }; judged = now; tellChecked(best, isByLook ? judged : { ...judged, unseen: nobodyLooked }); }
       await save();
     }
     if (!isByLook) {
@@ -377,9 +389,14 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     const eye = await openResultEye({ folder: join(folder, 'eye'), photos, signal, store: join(folder, 'store'), tools, ...own }, ask, photoNames);
     let end: OneGoEnd;
     try { end = await go(eye); } catch (error) {
-      if (taint.error) {
-        record.brokeOff = taint.error.message;
-        throw taint.error;
+      if (taint.writer || (taint.eye && eyeInfluencedBest)) {
+        const fatal = (taint.writer ?? taint.eye)!;
+        record.program = [];
+        record.findings = [];
+        record.redos.length = 0;
+        record.brokeOff = fatal.message;
+        record.end = null;
+        throw fatal;
       }
       const made = best as Made | null, seen = judged as Judged | null, known = seen ?? { findings: [], unseen: 'Nobody could look at the result.', notSeen: [], broken: [], facts: [] };
       if (!made && (signal.aborted || !(error instanceof Refused))) throw error;
@@ -388,7 +405,24 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
       if (made && signal.aborted) end = { ...endOf(made, { ...known, unseen: null }, `${endedBy(signal)} before ${isByLook && known.unseen === null ? 'it was mended to the end' : 'anybody had finished checking it'}.`), isCutOff: true };
       else end = made ? endOf(made, known, seen ? 'The mending broke off before its end.' : '') : { end: 'refused', files: [], note: (error as Refused).message, doubts: [], question: (error as Refused).question, ...await restOf(error as Refused) };
     } finally { await eye.close(); }
-    const made = best as Made | null, seen = judged as Judged | null;
+    if (taint.writer || (taint.eye && eyeInfluencedBest)) {
+      const fatal = (taint.writer ?? taint.eye)!;
+      record.program = [];
+      record.findings = [];
+      record.redos.length = 0;
+      record.brokeOff = fatal.message;
+      record.end = null;
+      throw fatal;
+    }
+    const made = best as Made | null;
+    let seen = judged as Judged | null;
+    if (taint.eye) {
+      record.redos.length = 0;
+      if (seen) {
+        seen = { ...seen, findings: seen.findings.filter(byCode), unseen: 'Nobody could look at the result.', notSeen: [], settled: [] };
+        if (made) end = endOf(made, seen);
+      }
+    }
     if (made) { record.program = made.program; record.goals = made.goals; }
     if (seen) { record.findings = seen.findings; record.facts = seen.facts; record.unread = seen.unread ?? []; record.broken = seen.broken; }
     record.end = end;

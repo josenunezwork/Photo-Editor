@@ -1,36 +1,47 @@
 ; What agy may touch on this Mac when asked for Helium (--helium agy).
-; Reading and writing of the person's home folder, /Volumes, other users, and temp folders are denied,
-; except: its own empty folder, its own program file, and the few folders agy needs for sign-in and state.
-; Starting any other program is denied.
+; Default-deny: everything not named here is refused (no disk writes, no listening sockets,
+; no forking or starting other programs, and no reading of home, past conversations, settings,
+; Keychains, other users, /Volumes, /tmp, /etc/hosts, or /Applications).
 (version 1)
-(allow default)
+(deny default)
 
-; Deny starting any other program; only the agy executable itself (and, for #! test stand-ins only, its exact interpreter).
-(deny process-exec)
+; Only the agy executable itself (and, for #! test stand-ins only, its exact interpreter).
+; process-fork is omitted so a sandboxed agy cannot spawn child processes.
 (allow process-exec
   (literal (param "PROGRAM"))
   (literal (param "INTERP_A"))
-  (literal (param "INTERP_B")))
+  (literal (param "INTERP_B"))
+  (literal (param "INTERP_B_LINK")))
 
-; Deny all writes outside /dev/null and agy's own sign-in/state folders.
-(deny file-write*)
-(allow file-write-data (literal "/dev/null"))
+; Safe hardware and OS sysctls only (matching desktop/python/lock.sb; kern.hostname is included because
+; macOS uname() reads it and Node/libuv aborts at module load if uname() fails with EPERM).
+(allow sysctl-read
+  (sysctl-name-prefix "hw.")
+  (sysctl-name "kern.ostype" "kern.osrelease" "kern.version" "kern.osproductversion" "kern.argmax" "kern.hostname" "vm.loadavg"))
 
-; Deny reading of the person's home folder, other users, /Volumes, and temp folders.
-(deny file-read*
-  (subpath "/Users")
-  (subpath (param "HOME"))
-  (subpath "/Volumes")
-  (subpath "/tmp")
-  (subpath "/private/tmp")
-  (subpath "/var/tmp")
-  (subpath "/private/var/tmp")
-  (subpath "/var/folders")
-  (subpath "/private/var/folders")
-  (subpath (param "TMPROOT")))
+; Self-inspection and self-signaling only (matching desktop/python/lock.sb).
+(allow process-info* (target self))
+(allow signal (target self))
 
-; Allow stat/lstat on ancestor directories only (never readdir or file content) so paths resolve cleanly.
+; Outbound network only to reach Google; no network-bind or network-inbound listening sockets.
+(allow network-outbound)
+
+; Minimal macOS system services for DNS resolution and TLS trust verification (never Keychain/SecurityServer).
+(allow mach-lookup
+  (global-name "com.apple.system.opendirectoryd.libinfo")
+  (global-name "com.apple.dnssd.service")
+  (global-name "com.apple.SystemConfiguration.DNSConfiguration")
+  (global-name "com.apple.trustd.agent"))
+
+; Metadata-only traversal along ancestor directories of allowed paths (never directory listing or file reads).
 (allow file-read-metadata
+  (literal "/")
+  (literal "/dev")
+  (literal "/etc")
+  (literal "/private")
+  (literal "/private/etc")
+  (literal "/private/var")
+  (literal "/private/var/run")
   (literal "/tmp")
   (literal "/var")
   (path-ancestors (param "WORKSPACE"))
@@ -38,31 +49,65 @@
   (path-ancestors (param "PROGRAM_LINK"))
   (path-ancestors (param "INTERP_A"))
   (path-ancestors (param "INTERP_B"))
-  (path-ancestors (param "AGY_GEMINI"))
-  (path-ancestors (param "AGY_SUPPORT"))
-  (path-ancestors (param "AGY_CACHES"))
-  (path-ancestors (param "AGY_KEYCHAINS"))
-  (path-ancestors (param "AGY_SECURITY_PREFS")))
+  (path-ancestors (param "INTERP_B_LINK"))
+  (path-ancestors (param "INTERP_LIB_A"))
+  (path-ancestors (param "INTERP_LIB_B"))
+  (path-ancestors (param "INTERP_LIB_C"))
+  (path-ancestors (param "AGY_UNIFIED_SESSION"))
+  (path-ancestors (param "AGY_OAUTH_TOKEN"))
+  (path-ancestors (param "AGY_INSTALLATION_ID"))
+  (path-ancestors (param "AGY_CREDENTIAL_SCOPE")))
+
+; Minimal system runtime files for dyld, TLS roots, timezone, and DNS (never /etc/hosts or /Applications).
+(allow file-read*
+  (literal "/")
+  (literal "/dev/null")
+  (literal "/dev/zero")
+  (literal "/dev/random")
+  (literal "/dev/urandom")
+  (literal "/dev/dtracehelper")
+  (literal "/private/etc/resolv.conf")
+  (literal "/private/var/run/resolv.conf")
+  (literal "/private/var/run/mDNSResponder")
+  (literal "/private/etc/ssl/cert.pem")
+  (subpath "/private/etc/ssl/certs")
+  (subpath "/usr/lib")
+  (subpath "/usr/share")
+  (subpath "/System/Library")
+  (subpath "/System/Volumes/Preboot/Cryptexes")
+  (subpath "/private/var/db/timezone"))
+
+(allow file-map-executable
+  (subpath "/usr/lib")
+  (subpath "/System/Library")
+  (subpath "/System/Volumes/Preboot/Cryptexes")
+  (literal (param "PROGRAM"))
+  (literal (param "INTERP_A"))
+  (literal (param "INTERP_B"))
+  (subpath (param "INTERP_LIB_A"))
+  (subpath (param "INTERP_LIB_B")))
+
+; Zero persistent disk writes: only /dev/null and /dev/dtracehelper.
+(allow file-write-data
+  (literal "/dev/null")
+  (literal "/dev/dtracehelper"))
 
 ; Carve-outs matching AGY_SANDBOX_ALLOWANCES in lockedAgy.ts:
 ; 1. Its own empty 0o500 folder (read-only).
 (allow file-read* (subpath (param "WORKSPACE")))
-; 2. Its own program file (read + map executable; no neighboring files).
+; 2. Its own program file (and, for #! test stand-ins only, its exact interpreter and runtime libs).
 (allow file-read*
   (literal (param "PROGRAM"))
   (literal (param "PROGRAM_LINK"))
   (literal (param "INTERP_A"))
-  (literal (param "INTERP_B")))
-(allow file-map-executable
-  (literal (param "PROGRAM"))
-  (literal (param "INTERP_A"))
-  (literal (param "INTERP_B")))
-; 3. Antigravity sign-in and state folders (read + write).
-(allow file-read* file-write*
-  (subpath (param "AGY_GEMINI"))
-  (subpath (param "AGY_SUPPORT"))
-  (subpath (param "AGY_CACHES")))
-; 4. macOS Keychain files for Google OAuth sign-in (read-only).
+  (literal (param "INTERP_B"))
+  (literal (param "INTERP_B_LINK"))
+  (subpath (param "INTERP_LIB_A"))
+  (subpath (param "INTERP_LIB_B"))
+  (subpath (param "INTERP_LIB_C")))
+; 3. Named Antigravity sign-in files only (read-only literals; never directories, conversations, settings, or Keychains).
 (allow file-read*
-  (subpath (param "AGY_KEYCHAINS"))
-  (literal (param "AGY_SECURITY_PREFS")))
+  (literal (param "AGY_UNIFIED_SESSION"))
+  (literal (param "AGY_OAUTH_TOKEN"))
+  (literal (param "AGY_INSTALLATION_ID"))
+  (literal (param "AGY_CREDENTIAL_SCOPE")))

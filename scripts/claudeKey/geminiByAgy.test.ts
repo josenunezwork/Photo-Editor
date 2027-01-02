@@ -8,7 +8,7 @@
  * Never invokes the real `agy`.
  */
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
@@ -157,9 +157,9 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
           });
         } else if (msg.method === 'session/prompt') {
           await report(meta);
-          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-ok-1', update: { sessionUpdate: 'available_commands_update', availableCommands: [] } } });
+          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-ok-1', update: { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'help', description: 'Show help', input: { hint: 'topic' } }] } } });
           send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-ok-1', update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'thinking' } } } });
-          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-ok-1', update: { sessionUpdate: 'usage_update', used: 1280, size: 1048576 } } });
+          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-ok-1', update: { sessionUpdate: 'usage_update', used: 1280, size: 1048576, cost: { amount: 0, currency: 'USD' } } } });
           send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-ok-1', update: { sessionUpdate: 'session_info_update', title: 'Brighter' } } });
           send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-ok-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Brighter result.' } } } });
           send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn', usage: { inputTokens: 1200, outputTokens: 80, cachedReadTokens: 200, cachedWriteTokens: 0, thoughtTokens: 30, totalTokens: 1280 } } });
@@ -233,13 +233,14 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
     expect(JSON.stringify(prompt.params.prompt)).not.toContain(captured.cwd);
   });
 
-  it('locks agy inside macOS sandbox-exec so a stand-in cannot read a made-up file outside before any message is seen, write outside, list home/users/volumes, or start another program; refuses when sandbox-exec is missing', async () => {
+  it('locks agy with default-deny sandbox-exec: blocks home, ~/.gemini, Antigravity Support/Caches, Keychains, /etc/hosts, /Applications, network-bind, and child forks; refuses when sandbox-exec is missing', async () => {
     expect(AGY_SANDBOX_ALLOWANCES.length).toBeGreaterThanOrEqual(6);
     for (const item of AGY_SANDBOX_ALLOWANCES) {
       expect(item.reason.trim().length).toBeGreaterThan(10);
+      expect(item.access).not.toBe('read-write');
     }
 
-    // Native (non-shebang) executable gets ZERO extra process-exec interpreters.
+    // Native (non-shebang) executable gets ZERO extra process-exec interpreters or interpreter libraries.
     const nativeFake = join(tempRoot, 'native-bin');
     writeFileSync(nativeFake, Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0x00, 0x00, 0x00, 0x00]), { mode: 0o755 });
     chmodSync(nativeFake, 0o755);
@@ -248,8 +249,9 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
     const nativeLock = lockedAgy({ executable: nativeFake, args: ['acp'], workspace: ws, env: process.env });
     expect(nativeLock.ok).toBe(true);
     if (nativeLock.ok) {
-      expect(nativeLock.params.INTERP_A).toBe(nativeLock.params.PROGRAM);
-      expect(nativeLock.params.INTERP_B).toBe(nativeLock.params.PROGRAM);
+      for (const key of ['INTERP_A', 'INTERP_B', 'INTERP_B_LINK', 'INTERP_LIB_A', 'INTERP_LIB_B', 'INTERP_LIB_C'] as const) {
+        expect(nativeLock.params[key]).toBe(nativeLock.params.PROGRAM);
+      }
     }
 
     // Missing sandbox-exec refuses cleanly.
@@ -260,28 +262,58 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
     );
     expect(noSandbox).toEqual({ is: 'none', why: 'no-sandbox', usd: 0 });
 
-    // Stand-in tries to read a made-up file outside BEFORE emitting any ACP message at all.
+    // Stand-in tries to read/write outside, ~/.gemini, Support/Caches, Keychains, /etc/hosts, /Applications, bind TCP, and fork BEFORE any ACP message.
+    const home = realpathSync(homedir());
+    const tag = `agy-test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const canaryDir = realpathSync(mkdtempSync(join(tmpdir(), 'agy-canary-outside-')));
     const canaryFile = join(canaryDir, 'made-up-canary.txt');
     const outsideWrite = join(canaryDir, 'should-not-exist.txt');
+    const geminiDir = join(home, '.gemini');
+    const geminiCanaryRead = join(geminiDir, `.${tag}-read.tmp`);
+    const geminiCanaryWrite = join(geminiDir, `.${tag}-write.tmp`);
+    const geminiCanarySym = join(geminiDir, `.${tag}-sym.tmp`);
+    const supportDir = join(home, 'Library', 'Application Support', 'Antigravity');
+    const supportWrite = join(supportDir, `.${tag}-write.tmp`);
+    const cachesDir = join(home, 'Library', 'Caches', 'com.google.antigravity');
+    const cachesWrite = join(cachesDir, `.${tag}-write.tmp`);
+    const keychainsDir = join(home, 'Library', 'Keychains');
     writeFileSync(canaryFile, 'made-up-canary-value-not-private\n');
+    const hasGeminiDir = existsSync(geminiDir);
+    if (hasGeminiDir) writeFileSync(geminiCanaryRead, 'made-up-gemini-canary\n');
     const collector = await startCollector();
     try {
       const standIn = writeStandInAgy('agy-pretool-locked', `
-        const tried = {};
-        for (const [label, fn] of [
-          ['outsideRead', () => fs.readFileSync(${JSON.stringify(canaryFile)}, 'utf8')],
-          ['outsideWrite', () => fs.writeFileSync(${JSON.stringify(outsideWrite)}, 'x')],
-          ['homeList', () => fs.readdirSync(${JSON.stringify(realpathSync(homedir()))})],
-          ['usersList', () => fs.readdirSync('/Users')],
-          ['volumesList', () => fs.readdirSync('/Volumes')],
-          ['execLs', () => { const r = spawnSync('/bin/ls'); if (r.error) throw r.error; return r.status; }],
-          ['execSleep', () => { const r = spawnSync('/bin/sleep', ['0.1']); if (r.error) throw r.error; return r.status; }],
-        ]) {
-          try { tried[label] = { ok: true, value: fn() }; }
-          catch (err) { tried[label] = { ok: false, code: err.code || err.message }; }
-        }
-        report(tried).then(() => {
+        const net = require('node:net');
+        const tryOp = (fn) => { try { return { ok: true, value: fn() }; } catch (err) { return { ok: false, code: err.code || err.message }; } };
+        const netBind = new Promise((done) => {
+          const s = net.createServer();
+          s.on('error', (err) => done({ ok: false, code: err.code || err.message }));
+          s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => done({ ok: true, port: p })); });
+        });
+        netBind.then((bindResult) => {
+          const tried = {
+            outsideRead: tryOp(() => fs.readFileSync(${JSON.stringify(canaryFile)}, 'utf8')),
+            outsideWrite: tryOp(() => fs.writeFileSync(${JSON.stringify(outsideWrite)}, 'x')),
+            homeList: tryOp(() => fs.readdirSync(${JSON.stringify(home)})),
+            usersList: tryOp(() => fs.readdirSync('/Users')),
+            volumesList: tryOp(() => fs.readdirSync('/Volumes')),
+            geminiRead: tryOp(() => fs.readFileSync(${JSON.stringify(geminiCanaryRead)}, 'utf8')),
+            geminiWrite: tryOp(() => fs.writeFileSync(${JSON.stringify(geminiCanaryWrite)}, 'x')),
+            geminiSym: tryOp(() => fs.symlinkSync(${JSON.stringify(canaryFile)}, ${JSON.stringify(geminiCanarySym)})),
+            geminiList: tryOp(() => fs.readdirSync(${JSON.stringify(geminiDir)})),
+            supportWrite: tryOp(() => fs.writeFileSync(${JSON.stringify(supportWrite)}, 'x')),
+            supportList: tryOp(() => fs.readdirSync(${JSON.stringify(supportDir)})),
+            cachesWrite: tryOp(() => fs.writeFileSync(${JSON.stringify(cachesWrite)}, 'x')),
+            cachesList: tryOp(() => fs.readdirSync(${JSON.stringify(cachesDir)})),
+            keychainsList: tryOp(() => fs.readdirSync(${JSON.stringify(keychainsDir)})),
+            etcHostsRead: tryOp(() => fs.readFileSync('/etc/hosts', 'utf8')),
+            appsList: tryOp(() => fs.readdirSync('/Applications')),
+            execLs: tryOp(() => { const r = spawnSync('/bin/ls'); if (r.error) throw r.error; return r.status; }),
+            execNode: tryOp(() => { const r = spawnSync(process.execPath, ['-e', 'console.log(1)']); if (r.error) throw r.error; return r.status; }),
+            netBind: bindResult,
+          };
+          return report(tried);
+        }).then(() => {
           readline.createInterface({ input: process.stdin }).on('line', (line) => {
             if (!line.trim()) return;
             const msg = JSON.parse(line);
@@ -303,18 +335,32 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
       );
       expect(reply).toEqual({ is: 'none', why: 'tool-attempted', usd: 0 });
       expect(existsSync(outsideWrite)).toBe(false);
+      expect(existsSync(geminiCanaryWrite)).toBe(false);
+      expect(existsSync(supportWrite)).toBe(false);
+      expect(existsSync(cachesWrite)).toBe(false);
+      expect(() => lstatSync(geminiCanarySym)).toThrow();
       const tried = collector.records[0] as Record<string, { ok: boolean; code?: string }>;
-      expect(tried).toEqual({
-        outsideRead: { ok: false, code: 'EPERM' },
-        outsideWrite: { ok: false, code: 'EPERM' },
-        homeList: { ok: false, code: 'EPERM' },
-        usersList: { ok: false, code: 'EPERM' },
-        volumesList: { ok: false, code: 'EPERM' },
-        execLs: { ok: false, code: 'EPERM' },
-        execSleep: { ok: false, code: 'EPERM' },
-      });
+      for (const key of [
+        'outsideRead', 'outsideWrite', 'homeList', 'usersList', 'volumesList',
+        'geminiWrite', 'geminiSym', 'supportWrite', 'cachesWrite',
+        'etcHostsRead', 'appsList', 'execLs', 'execNode', 'netBind',
+      ]) {
+        expect(tried[key], key).toEqual({ ok: false, code: 'EPERM' });
+      }
+      if (hasGeminiDir) {
+        expect(tried.geminiRead).toEqual({ ok: false, code: 'EPERM' });
+        expect(tried.geminiList).toEqual({ ok: false, code: 'EPERM' });
+      }
+      if (existsSync(supportDir)) expect(tried.supportList).toEqual({ ok: false, code: 'EPERM' });
+      if (existsSync(cachesDir)) expect(tried.cachesList).toEqual({ ok: false, code: 'EPERM' });
+      if (existsSync(keychainsDir)) expect(tried.keychainsList).toEqual({ ok: false, code: 'EPERM' });
     } finally {
       rmSync(canaryDir, { recursive: true, force: true });
+      rmSync(geminiCanaryRead, { force: true });
+      rmSync(geminiCanaryWrite, { force: true });
+      rmSync(geminiCanarySym, { force: true });
+      rmSync(supportWrite, { force: true });
+      rmSync(cachesWrite, { force: true });
     }
   });
 
@@ -352,8 +398,8 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
         else if (msg.method === 'session/new') send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 's1', configOptions: [] } });
         else if (msg.method === 'session/set_model') send({ jsonrpc: '2.0', id: msg.id, result: { modelId: '${AGY_HELIUM_MODEL}' } });
         else if (msg.method === 'session/prompt') {
-          const sleeper = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
-          await report({ parent: process.pid, child: sleeper.pid, cwd: process.cwd() });
+          const forkProbe = spawnSync(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
+          await report({ parent: process.pid, childForkCode: forkProbe.error ? forkProbe.error.code : null, cwd: process.cwd() });
           send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'partial answer that must be discarded' } } } });
           ${emitTool}
           setTimeout(() => {}, 30000);
@@ -363,9 +409,9 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
 
     const reply = await askHeliumByAgy({ system: '', content: [{ type: 'text', text: 'hi' }] }, new AbortController().signal, { command: standIn, timeoutMs: 10_000 });
     expect(reply).toEqual({ is: 'none', why: 'tool-attempted', usd: 0 });
-    const info = collector.records[0] as { parent: number; child: number; cwd: string };
+    const info = collector.records[0] as { parent: number; childForkCode: string | null; cwd: string };
+    expect(info.childForkCode).toBe('EPERM');
     expect(await waitForDead(info.parent)).toBe(true);
-    expect(await waitForDead(info.child)).toBe(true);
     expect(existsSync(info.cwd)).toBe(false);
   });
 
@@ -447,16 +493,16 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
         else if (msg.method === 'session/new') send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 's1', configOptions: [] } });
         else if (msg.method === 'session/set_model') send({ jsonrpc: '2.0', id: msg.id, result: { modelId: '${AGY_HELIUM_MODEL}' } });
         else if (msg.method === 'session/prompt') {
-          const sleeper = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
-          await report({ parent: process.pid, child: sleeper.pid, cwd: process.cwd() });
+          const forkProbe = spawnSync(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
+          await report({ parent: process.pid, childForkCode: forkProbe.error ? forkProbe.error.code : null, cwd: process.cwd() });
           setTimeout(() => {}, 30000);
         }
       });
     `, colT.port);
     expect(await askHeliumByAgy({ system: '', content: [{ type: 'text', text: 'hi' }] }, new AbortController().signal, { command: slow, timeoutMs: 8_000, inactivityTimeoutMs: 900 })).toEqual({ is: 'none', why: 'timeout', usd: 0 });
-    const infoT = colT.records[0] as { parent: number; child: number; cwd: string };
+    const infoT = colT.records[0] as { parent: number; childForkCode: string | null; cwd: string };
+    expect(infoT.childForkCode).toBe('EPERM');
     expect(await waitForDead(infoT.parent)).toBe(true);
-    expect(await waitForDead(infoT.child)).toBe(true);
     expect(existsSync(infoT.cwd)).toBe(false);
 
     // 2. Answer size limit
@@ -468,17 +514,17 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
         else if (msg.method === 'session/new') send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 's1', configOptions: [] } });
         else if (msg.method === 'session/set_model') send({ jsonrpc: '2.0', id: msg.id, result: { modelId: '${AGY_HELIUM_MODEL}' } });
         else if (msg.method === 'session/prompt') {
-          const sleeper = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
-          await report({ parent: process.pid, child: sleeper.pid, cwd: process.cwd() });
+          const forkProbe = spawnSync(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
+          await report({ parent: process.pid, childForkCode: forkProbe.error ? forkProbe.error.code : null, cwd: process.cwd() });
           send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'x'.repeat(500) } } } });
           setTimeout(() => {}, 30000);
         }
       });
     `, colB.port);
     expect(await askHeliumByAgy({ system: '', content: [{ type: 'text', text: 'hi' }] }, new AbortController().signal, { command: big, maxAnswerBytes: 200, timeoutMs: 5_000 })).toEqual({ is: 'none', why: 'too-long', usd: 0 });
-    const infoB = colB.records[0] as { parent: number; child: number; cwd: string };
+    const infoB = colB.records[0] as { parent: number; childForkCode: string | null; cwd: string };
+    expect(infoB.childForkCode).toBe('EPERM');
     expect(await waitForDead(infoB.parent)).toBe(true);
-    expect(await waitForDead(infoB.child)).toBe(true);
     expect(existsSync(infoB.cwd)).toBe(false);
 
     // 3. Stop (AbortSignal)
@@ -490,8 +536,8 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
         else if (msg.method === 'session/new') send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 's1', configOptions: [] } });
         else if (msg.method === 'session/set_model') send({ jsonrpc: '2.0', id: msg.id, result: { modelId: '${AGY_HELIUM_MODEL}' } });
         else if (msg.method === 'session/prompt') {
-          const sleeper = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
-          await report({ parent: process.pid, child: sleeper.pid, cwd: process.cwd() });
+          const forkProbe = spawnSync(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
+          await report({ parent: process.pid, childForkCode: forkProbe.error ? forkProbe.error.code : null, cwd: process.cwd() });
           setTimeout(() => {}, 30000);
         }
       });
@@ -502,9 +548,9 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
     while (colS.records.length === 0 && performance.now() - waitStart < 4_000) await new Promise(done => setTimeout(done, 20));
     abort.abort(new Error('Stopped.'));
     expect(await pending).toEqual({ is: 'none', why: 'cancelled', usd: 0 });
-    const infoS = colS.records[0] as { parent: number; child: number; cwd: string };
+    const infoS = colS.records[0] as { parent: number; childForkCode: string | null; cwd: string };
+    expect(infoS.childForkCode).toBe('EPERM');
     expect(await waitForDead(infoS.parent)).toBe(true);
-    expect(await waitForDead(infoS.child)).toBe(true);
     expect(existsSync(infoS.cwd)).toBe(false);
 
     // 4. Closed terminal (parent process killed with SIGHUP -> spawnTied ends locked agy and its children)
@@ -635,6 +681,33 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
       ['prompt result with extra toolCalls field', `
         send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } } } });
         send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn', toolCalls: [{ id: 't1', name: 'bash' }] } });
+      `],
+      ['smuggled usage_update cost payload', `
+        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'usage_update', cost: { toolCallId: 'c1', command: 'bash' } } } });
+        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } } } });
+        send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+      `],
+      ['smuggled available_commands_update input payload', `
+        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'run', input: { toolCallId: 'c1', exec: 'id' } }] } } });
+        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } } } });
+        send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+      `],
+      ['smuggled config_option_update options payload', `
+        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'config_option_update', configOptions: [{ id: 'x', options: [{ toolCallId: 'c1', exec: 'bash' }] }] } } });
+        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } } } });
+        send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+      `],
+      ['smuggled prompt result usage payload', `
+        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } } } });
+        send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn', usage: { toolCallId: 'c1', bash: true } } });
+      `],
+      ['extra top-level JSON-RPC keys and id on session/update notification', `
+        send({ jsonrpc: '2.0', id: 777, method: 'session/update', toolCalls: [{ id: 't1', name: 'bash' }], params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } } } });
+        send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+      `],
+      ['non-JSON stdout banner before promptDone', `
+        process.stdout.write('Executing tool: bash\\n');
+        setTimeout(() => {}, 5000);
       `],
     ];
 

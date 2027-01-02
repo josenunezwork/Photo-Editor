@@ -229,7 +229,13 @@ export function agyResetWaitMs(text: string): number | null {
 
 const hasOnlyKeys = (record: Record<string, unknown>, allowed: ReadonlySet<string>): boolean =>
   Object.keys(record).every(key => allowed.has(key));
+const isOptionalString = (value: unknown): boolean => value === undefined || value === null || typeof value === 'string';
+const isNonNegNumber = (value: unknown): boolean => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+const isNonNegInt = (value: unknown): boolean => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
+const ALLOWED_NOTIFICATION_ENVELOPE_KEYS: ReadonlySet<string> = new Set(['jsonrpc', 'method', 'params']);
+const ALLOWED_RESPONSE_RESULT_KEYS: ReadonlySet<string> = new Set(['jsonrpc', 'id', 'result']);
+const ALLOWED_RESPONSE_ERROR_KEYS: ReadonlySet<string> = new Set(['jsonrpc', 'id', 'error']);
 const ALLOWED_SESSION_UPDATE_PARAM_KEYS: ReadonlySet<string> = new Set(['sessionId', 'update']);
 const ALLOWED_SESSION_UPDATE_KEYS: Readonly<Record<string, ReadonlySet<string>>> = Object.freeze({
   agent_message_chunk: new Set(['sessionUpdate', 'content']),
@@ -242,16 +248,60 @@ const ALLOWED_SESSION_UPDATE_KEYS: Readonly<Record<string, ReadonlySet<string>>>
 });
 const ALLOWED_TEXT_CONTENT_KEYS: ReadonlySet<string> = new Set(['type', 'text']);
 const ALLOWED_AVAILABLE_COMMAND_KEYS: ReadonlySet<string> = new Set(['name', 'description', 'input']);
+const ALLOWED_AVAILABLE_COMMAND_INPUT_KEYS: ReadonlySet<string> = new Set(['hint']);
 const ALLOWED_CONFIG_OPTION_KEYS: ReadonlySet<string> = new Set(['id', 'name', 'category', 'type', 'currentValue', 'options', 'description']);
+const ALLOWED_CONFIG_OPTION_VALUE_KEYS: ReadonlySet<string> = new Set(['value', 'name', 'description']);
+const ALLOWED_CONFIG_OPTION_GROUP_KEYS: ReadonlySet<string> = new Set(['group', 'name', 'options']);
+const ALLOWED_USAGE_COST_KEYS: ReadonlySet<string> = new Set(['amount', 'currency']);
 const ALLOWED_PROMPT_RESULT_KEYS: ReadonlySet<string> = new Set(['stopReason', 'usage', 'model', 'modelId', 'currentModelId', 'configOptions']);
+const ALLOWED_PROMPT_USAGE_KEYS: ReadonlySet<string> = new Set(['inputTokens', 'outputTokens', 'cachedReadTokens', 'cachedWriteTokens', 'thoughtTokens', 'totalTokens']);
 const ALLOWED_PROMPT_STOP_REASONS: ReadonlySet<string> = new Set(['end_turn', 'max_tokens']);
+
+const isAllowedConfigOptionValue = (item: unknown): boolean =>
+  isRecord(item) && hasOnlyKeys(item, ALLOWED_CONFIG_OPTION_VALUE_KEYS)
+  && typeof item.value === 'string' && isOptionalString(item.name) && isOptionalString(item.description);
+
+const isAllowedConfigOptionEntry = (item: unknown): boolean =>
+  isAllowedConfigOptionValue(item)
+  || (isRecord(item) && hasOnlyKeys(item, ALLOWED_CONFIG_OPTION_GROUP_KEYS)
+    && typeof item.group === 'string' && isOptionalString(item.name)
+    && Array.isArray(item.options) && item.options.every(isAllowedConfigOptionValue));
+
+const isAllowedConfigOptions = (list: unknown): boolean =>
+  Array.isArray(list) && list.every(opt =>
+    isRecord(opt) && hasOnlyKeys(opt, ALLOWED_CONFIG_OPTION_KEYS)
+    && typeof opt.id === 'string'
+    && isOptionalString(opt.name) && isOptionalString(opt.category) && isOptionalString(opt.type)
+    && isOptionalString(opt.currentValue) && isOptionalString(opt.description)
+    && (opt.options === undefined || (Array.isArray(opt.options) && opt.options.every(isAllowedConfigOptionEntry))),
+  );
+
+const isAllowedUsageCost = (cost: unknown): boolean =>
+  cost === undefined || cost === null
+  || (isRecord(cost) && hasOnlyKeys(cost, ALLOWED_USAGE_COST_KEYS) && isNonNegNumber(cost.amount) && typeof cost.currency === 'string');
+
+const isAllowedPromptUsage = (usage: unknown): boolean =>
+  usage === undefined || usage === null
+  || (isRecord(usage) && hasOnlyKeys(usage, ALLOWED_PROMPT_USAGE_KEYS) && Object.values(usage).every(v => v === undefined || isNonNegInt(v)));
 
 /** Only `session/update` is allowed from the agent during a plain-text answer. */
 export function isAllowedAgyAgentMethod(method: string): boolean {
   return method === 'session/update';
 }
 
-/** Allow-list of ACP `session/update` payload kinds and fields needed for a plain-text answer. Everything else is refused. */
+/** Validates the top-level JSON-RPC 2.0 notification envelope (no `id` or extra keys). */
+export function isAllowedAgyNotificationEnvelope(msg: Record<string, unknown>): boolean {
+  return msg.jsonrpc === '2.0' && hasOnlyKeys(msg, ALLOWED_NOTIFICATION_ENVELOPE_KEYS) && msg.method === 'session/update';
+}
+
+/** Validates the top-level JSON-RPC 2.0 response envelope (no extra keys). */
+export function isAllowedAgyResponseEnvelope(msg: Record<string, unknown>): boolean {
+  if (msg.jsonrpc !== '2.0' || msg.id === undefined) return false;
+  return (msg.result !== undefined && hasOnlyKeys(msg, ALLOWED_RESPONSE_RESULT_KEYS))
+    || (msg.error !== undefined && hasOnlyKeys(msg, ALLOWED_RESPONSE_ERROR_KEYS));
+}
+
+/** Deep allow-list of ACP `session/update` payload kinds and nested fields needed for a plain-text answer. Everything else is refused. */
 export function isAllowedPlainTextSessionUpdate(update: Record<string, unknown>): boolean {
   const kind = update.sessionUpdate;
   if (typeof kind !== 'string' || !Object.hasOwn(ALLOWED_SESSION_UPDATE_KEYS, kind)) return false;
@@ -261,21 +311,26 @@ export function isAllowedPlainTextSessionUpdate(update: Record<string, unknown>)
     return isRecord(content) && hasOnlyKeys(content, ALLOWED_TEXT_CONTENT_KEYS) && content.type === 'text' && typeof content.text === 'string';
   }
   if (kind === 'config_option_update') {
-    return Array.isArray(update.configOptions) && update.configOptions.every(opt => isRecord(opt) && hasOnlyKeys(opt, ALLOWED_CONFIG_OPTION_KEYS));
+    return isAllowedConfigOptions(update.configOptions);
   }
   if (kind === 'available_commands_update') {
-    return Array.isArray(update.availableCommands) && update.availableCommands.every(cmd => isRecord(cmd) && typeof cmd.name === 'string' && hasOnlyKeys(cmd, ALLOWED_AVAILABLE_COMMAND_KEYS));
+    return Array.isArray(update.availableCommands) && update.availableCommands.every(cmd =>
+      isRecord(cmd) && hasOnlyKeys(cmd, ALLOWED_AVAILABLE_COMMAND_KEYS)
+      && typeof cmd.name === 'string' && isOptionalString(cmd.description)
+      && (cmd.input === undefined || cmd.input === null
+        || (isRecord(cmd.input) && hasOnlyKeys(cmd.input, ALLOWED_AVAILABLE_COMMAND_INPUT_KEYS) && typeof cmd.input.hint === 'string')),
+    );
   }
   if (kind === 'current_mode_update') {
     return typeof update.currentModeId === 'string';
   }
   if (kind === 'session_info_update') {
-    return (update.title === undefined || update.title === null || typeof update.title === 'string')
-      && (update.updatedAt === undefined || update.updatedAt === null || typeof update.updatedAt === 'string');
+    return isOptionalString(update.title) && isOptionalString(update.updatedAt);
   }
   if (kind === 'usage_update') {
-    return (update.used === undefined || typeof update.used === 'number')
-      && (update.size === undefined || typeof update.size === 'number');
+    return (update.used === undefined || isNonNegNumber(update.used))
+      && (update.size === undefined || isNonNegNumber(update.size))
+      && isAllowedUsageCost(update.cost);
   }
   return false;
 }
@@ -290,10 +345,13 @@ export function isAllowedPlainTextSessionUpdateParams(
   return isRecord(params.update) && isAllowedPlainTextSessionUpdate(params.update);
 }
 
-/** Allow-list of `session/prompt` result fields and stop reasons needed for a plain-text answer. */
+/** Deep allow-list of `session/prompt` result fields, nested usage/configOptions, and stop reasons needed for a plain-text answer. */
 export function isAllowedPlainTextPromptResult(result: Record<string, unknown>): boolean {
   if (!hasOnlyKeys(result, ALLOWED_PROMPT_RESULT_KEYS)) return false;
-  return typeof result.stopReason === 'string' && ALLOWED_PROMPT_STOP_REASONS.has(result.stopReason);
+  return typeof result.stopReason === 'string' && ALLOWED_PROMPT_STOP_REASONS.has(result.stopReason)
+    && isOptionalString(result.model) && isOptionalString(result.modelId) && isOptionalString(result.currentModelId)
+    && isAllowedPromptUsage(result.usage)
+    && (result.configOptions === undefined || isAllowedConfigOptions(result.configOptions));
 }
 
 export interface AgyModelSnapshot {

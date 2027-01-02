@@ -326,12 +326,12 @@ it('takes --helium agy only beside --ladder or --start, never chooses agy by def
   chmodSync(join(binFileDir, 'claude'), 0o755);
   expect(hasClaudeCommand({ PATH: `${binDir}${delimiter}${binFileDir}` })).toBe(true);
 
-  // Consent sentence names Gemini plan, agy, Google, the macOS lock, and the remaining tool risk before yes.
+  // Consent sentence names Gemini plan, agy, Google, the default-deny macOS lock (no writes, no Keychains/conversations/settings, read-only sign-in files), outbound network, and the remaining tool risk before yes.
   const withAgy = ladderOf({ signIn: 'plan', start: 'helium', looker: null, helium: 'agy', wish: 'A bit brighter' }, null, {
     askerFor: none, googleAsker: none, hasGoogleKey: () => false, hasAgyCommand: () => true, agyAsker: none, relayAsker: none, wayTrouble: () => null,
   });
   expect([withAgy.trouble, withAgy.to]).toEqual([null, 'Claude and Google']);
-  expect(withAgy.cost(0.05)).toMatch(/Helium is asked over your Gemini plan with the agy command; it goes to Google\. macOS locks agy out of your home folder.*blocks it from starting other programs; even so, its built-in tools cannot be switched off for certain, so use it only for pictures and files that you trust\./u);
+  expect(withAgy.cost(0.05)).toMatch(/Helium is asked over your Gemini plan with the agy command; it goes to Google\. macOS locks agy with default-deny: no disk writes, no listening sockets, no starting other programs, and no reading of your home folder, past conversations, settings, Keychains.*read-only sign-in files\. Even so, it has outbound network access and its built-in tools cannot be switched off for certain, so use it only for pictures and files that you trust\./u);
 
   // Saying "n" at the terminal sends nothing and never starts agy.
   let builtAgy = false;
@@ -702,7 +702,7 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
     } finally { rmSync(here, { recursive: true, force: true }); }
   }
 
-  // 5. agyHeliumAsker maps stopReason: 'tool_use' to lasting 'tool-attempted' and never retries.
+  // 5. agyHeliumAsker maps stopReason: 'tool_use' and non-JSON stdout to lasting 'tool-attempted' and never retries.
   {
     const { file, records } = await makeAgy('agy-stop-tool-use', `
       await report({ call: 1 });
@@ -715,6 +715,117 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
     await expect(asker.ask({ for: 'desk', model: 'large', page: '', words: 'second', pictures: [] }, sig)).rejects.toThrow(/tried to use a tool/u);
     expect(asker.trouble()).toBe('tool-attempted');
     expect(records).toHaveLength(1);
+  }
+
+  // 6. Causal taint across downstream Opus step and more[] notes: Haiku makes Result 1 -> agy looker doubts -> Helium refuses without code -> Opus runs after Helium -> agy looker emits tool_call -> Opus result & Helium more[] note are discarded, only Haiku stands.
+  {
+    const claudeBin = join(desk, 'claude-causal-1');
+    mkdirSync(claudeBin, { recursive: true });
+    writeFileSync(join(claudeBin, 'opus-answer.json'), `${JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: block(120), total_cost_usd: 0.02 })}\n`);
+    writeFileSync(join(claudeBin, 'claude'), `#!/bin/sh\ncat > /dev/null\ncat "${claudeBin}/opus-answer.json"\n`, { mode: 0o755 });
+    chmodSync(join(claudeBin, 'claude'), 0o755);
+    const prevPath = process.env.PATH ?? '';
+    vi.stubEnv('PATH', `${claudeBin}${delimiter}${prevPath}`);
+    try {
+      const { file } = await makeAgy('agy-causal-opus', `
+        const isEye = systemAppend.startsWith('You check');
+        const { n } = await report({ isEye });
+        if (isEye && n < 2) {
+          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ${JSON.stringify(DOUBT)} } } } });
+          send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+        } else if (!isEye) {
+          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'I refuse without code.' } } } });
+          send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+        } else {
+          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'tool_call', toolCallId: 'opus-look-tool', name: 'run_command' } } });
+          setTimeout(() => {}, 10000);
+        }
+      `);
+      const { hands, here, rows } = standIn({
+        photos: 1, hasAgyCommand: () => true,
+        askerFor: (_w, _m, at, p, e) => planAsker(at, p, e),
+        relayAsker: (_to, most, at, effort, purse) => keyAsker(RELAY_KEY, most, haikuDeps, at, effort, purse),
+        agyAsker: (at) => agyHeliumAsker(at, { command: file }),
+      });
+      try {
+        await askPython({ ...asPython('--start', 'haiku', '--helium', 'agy'), mostUsd: 0.05 }, hands);
+        const row = rows.at(-1) as { ladder: string; doubts: string[] };
+        const rec = JSON.parse(readFileSync(row.ladder, 'utf8')) as { from: string | null; lost: string | null; steps: { model: string; end: string; files: string[] }[] };
+        expect(rec.from).toBe('haiku');
+        expect(rec.lost).toMatch(/tried to use a tool/u);
+        expect(rec.steps.find(s => s.model === 'helium')).toMatchObject({ end: 'lost', files: [] });
+        expect(rec.steps.find(s => s.model === 'opus')).toMatchObject({ end: 'lost', files: [] });
+        expect(row.doubts.some(d => d.includes('Helium was asked after that'))).toBe(false);
+      } finally { rmSync(here, { recursive: true, force: true }); }
+    } finally { vi.stubEnv('PATH', prevPath); }
+  }
+
+  // 7. Causal taint inside oneGo when agy looker drives a kept Opus redo and then emits tool_call on redo #2 -> Opus redo discarded and go.json redos scrubbed.
+  {
+    const claudeBin = join(desk, 'claude-causal-2');
+    mkdirSync(claudeBin, { recursive: true });
+    const countFile = join(desk, 'opus-redo-count.txt');
+    const flatBlock = (by: number, label: string) => `\`\`\`python\nimg = cg.open('mug.jpg').copy()\nimg[:90, :, :3] = ${by}\ncg.finish(img, '${label}')\n\`\`\``;
+    const patternedBlock = `\`\`\`python\nimg = cg.open('mug.jpg').copy()\nimg[:90:2, ::2, :3] = 40\nimg[1:90:2, 1::2, :3] = 240\ncg.finish(img, 'OPUS_REDO1_OBEYED_AGY')\n\`\`\``;
+    writeFileSync(join(claudeBin, 'claude'), `#!/usr/bin/env node
+const fs = require('node:fs');
+fs.readFileSync(0, 'utf8');
+const n = fs.existsSync(${JSON.stringify(countFile)}) ? Number(fs.readFileSync(${JSON.stringify(countFile)}, 'utf8')) : 0;
+fs.writeFileSync(${JSON.stringify(countFile)}, String(n + 1));
+const code = n === 0
+  ? ${JSON.stringify(flatBlock(200, 'OPUS_CLEAN_TURN1'))}
+  : n === 1
+    ? ${JSON.stringify(patternedBlock)}
+    : ${JSON.stringify(flatBlock(10, 'OPUS_REDO2'))};
+console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: code, total_cost_usd: 0.02 }));
+`, { mode: 0o755 });
+    chmodSync(join(claudeBin, 'claude'), 0o755);
+    const prevPath = process.env.PATH ?? '';
+    vi.stubEnv('PATH', `${claudeBin}${delimiter}${prevPath}`);
+    try {
+      const LOOK_1 = '{"answers": [{"q": "wish", "see": "ok", "grade": "fine"}, {"q": "words", "see": "ok", "grade": "fine"}, {"q": "light", "see": "TAINTED_AGY_DIRECTIVE_1", "grade": "back", "stage": 1}, {"q": "edge", "see": "TAINTED_AGY_DIRECTIVE_2", "grade": "back", "stage": 1}]}';
+      const LOOK_2 = '{"answers": [{"q": "wish", "see": "ok", "grade": "fine"}, {"q": "words", "see": "ok", "grade": "fine"}, {"q": "edge", "see": "TAINTED_AGY_DIRECTIVE_2", "grade": "back", "stage": 1}]}';
+      const { file } = await makeAgy('agy-causal-redo', `
+        const txt = msg.params.prompt.filter(p => p.type === 'text').map(p => p.text).join('\\n');
+        const imgs = msg.params.prompt.filter(p => p.type === 'image').map(p => p.data);
+        const isCompare = txt.includes('The fault:');
+        const { n } = await report({ isCompare });
+        let text;
+        if (n < 2) {
+          text = ${JSON.stringify(LOOK_1)};
+        } else if (isCompare && n < 6) {
+          // Patterned Redo #1 compresses larger than flat Turn #1, so both compare orders deterministically pick Redo #1.
+          const pick = imgs[0].length > imgs[1].length ? 1 : 2;
+          text = JSON.stringify({ place: pick, whole: pick });
+        } else if (n < 6) {
+          text = ${JSON.stringify(LOOK_2)};
+        } else {
+          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'tool_call', toolCallId: 'redo2-tool', name: 'run_command' } } });
+          setTimeout(() => {}, 10000);
+          return;
+        }
+        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } });
+        send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+      `);
+      const { hands, here, rows, said } = standIn({
+        photos: 1, hasAgyCommand: () => true,
+        askerFor: (_w, _m, at, p, e) => planAsker(at, p, e),
+        agyAsker: (at) => agyHeliumAsker(at, { command: file }),
+      });
+      try {
+        const counts = await askPython({ ...asPython('--start', 'opus', '--looker', 'helium', '--helium', 'agy'), relay: null, mostUsd: 0.05 }, hands);
+        const row = rows.at(-1) as { ladder: string; note: string; doubts: string[]; record: string };
+        const rec = JSON.parse(readFileSync(row.ladder, 'utf8')) as { from: string | null; lost: string | null };
+        const goRec = JSON.parse(readFileSync(join(row.record, 'go.json'), 'utf8')) as { redos: unknown[]; findings: unknown[] };
+        expect(counts).toEqual({ good: 0, check: 0, left: 1 });
+        expect(rec.from).toBeNull();
+        expect(rec.lost).toMatch(/tried to use a tool/u);
+        expect(row.note).not.toContain('OPUS_REDO1_OBEYED_AGY');
+        expect(said.filter(l => l.startsWith('Saved:'))).toEqual([]);
+        expect(goRec.redos).toEqual([]);
+        expect(row.doubts.some(d => d.includes('TAINTED_AGY_DIRECTIVE'))).toBe(false);
+      } finally { rmSync(here, { recursive: true, force: true }); }
+    } finally { vi.stubEnv('PATH', prevPath); }
   }
 });
 

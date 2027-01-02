@@ -172,7 +172,7 @@ export const AGY_TROUBLE_COPY: Readonly<Record<AgyHeliumTrouble, string>> = {
 };
 
 const AGY_COST_NOTHING: ReadonlySet<AgyHeliumTrouble> = new Set<AgyHeliumTrouble>(['no-command', 'no-sandbox', 'not-signed-in', 'plan-used-up']);
-const AGY_LASTING: ReadonlySet<AgyHeliumTrouble> = new Set<AgyHeliumTrouble>(['no-command', 'no-sandbox', 'not-signed-in', 'plan-used-up', 'tool-attempted', 'wrong-model', 'no-model', 'timeout', 'too-long']);
+const AGY_LASTING: ReadonlySet<AgyHeliumTrouble> = new Set<AgyHeliumTrouble>(['no-command', 'no-sandbox', 'not-signed-in', 'plan-used-up', 'tool-attempted', 'wrong-model', 'no-model', 'timeout', 'too-long', 'failed']);
 
 /** Gemini Helium over the person's Gemini plan via `agy` (ACP over stdio), only when explicitly asked for (`--helium agy`). */
 export function agyHeliumAsker(desk: string, options: AgyHeliumOptions = {}): Asker {

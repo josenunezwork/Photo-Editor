@@ -40,7 +40,7 @@ const AGY_GONE: Partial<Record<Trouble, string>> = {
   'no-model': 'agy did not say which model answered',
   failed: 'the agy command gave no usable answer',
 };
-const AGY_CONSENT = 'Helium is asked over your Gemini plan with the agy command; it goes to Google. macOS locks agy out of your home folder, other users, volumes and temp folders, leaving only its own empty folder, its program file, and its sign-in folders, and blocks it from starting other programs; even so, its built-in tools cannot be switched off for certain, so use it only for pictures and files that you trust.';
+const AGY_CONSENT = 'Helium is asked over your Gemini plan with the agy command; it goes to Google. macOS locks agy with default-deny: no disk writes, no listening sockets, no starting other programs, and no reading of your home folder, past conversations, settings, Keychains, other users, volumes, or temp folders, leaving only its own empty folder, its program file, and read-only sign-in files. Even so, it has outbound network access and its built-in tools cannot be switched off for certain, so use it only for pictures and files that you trust.';
 /** Opus has no other way here, so a ladder without a plan does not begin. */
 const LACKS_PLAN = { billed: 'your claude command is signed in with an account that is billed by use', unknown: 'this app cannot tell whether your claude command is signed in with one' } as const;
 const MODELS: Readonly<Record<Rung, ModelAsk['model']>> = { haiku: 'small', helium: 'large', opus: 'lead' }, NAMES: Readonly<Record<Rung, string>> = { haiku: 'Haiku', helium: 'Helium', opus: 'Opus' };

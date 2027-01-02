@@ -1,6 +1,6 @@
-/** How `agy` is started for `--helium agy`: inside macOS `sandbox-exec` with `agyLock.sb`. Refused where `sandbox-exec` is missing. */
+/** How `agy` is started for `--helium agy`: inside a default-deny macOS `sandbox-exec` lock (`agyLock.sb`). Refused where `sandbox-exec` is missing. */
 import { accessSync, closeSync, constants, existsSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 
 import { hasMacSandbox, MAC_SANDBOX_EXEC, wrapWithMacSandbox, type MacSandboxLaunch } from '../../desktop/scripts/pydesk/macSandbox';
@@ -10,8 +10,8 @@ export interface AgySandboxAllowance {
   readonly param: string;
   /** Generic path label (never a personal path). */
   readonly label: string;
-  /** Access granted inside the lock. */
-  readonly access: 'read' | 'read-write' | 'exec-file';
+  /** Access granted inside the lock (never read-write: zero persistent disk writes are allowed). */
+  readonly access: 'read' | 'exec-file';
   /** Why `agy` needs this folder or file. */
   readonly reason: string;
   /** Resolves the concrete path for this run. */
@@ -26,13 +26,13 @@ function realpathIfExists(path: string): string {
   }
 }
 
-/** Single list of every folder/file carved out of the `agyLock.sb` deny rules, with a reason for each. */
+/** Single list of every path carved out of the default-deny `agyLock.sb` lock, with a reason for each. Zero persistent writes; zero broad home/Keychain directories. */
 export const AGY_SANDBOX_ALLOWANCES: readonly AgySandboxAllowance[] = Object.freeze([
   {
     param: 'WORKSPACE',
     label: '<temp>/ask-agy-* (own empty 0o500 folder)',
     access: 'read',
-    reason: 'Isolated empty working directory passed as cwd so agy never starts inside the repository or home folder.',
+    reason: 'Isolated empty read-only working directory passed as cwd so agy never starts inside the repository or home folder.',
     resolvePath: ({ workspace }) => workspace,
   },
   {
@@ -43,39 +43,32 @@ export const AGY_SANDBOX_ALLOWANCES: readonly AgySandboxAllowance[] = Object.fre
     resolvePath: ({ program }) => program,
   },
   {
-    param: 'AGY_GEMINI',
-    label: '~/.gemini',
-    access: 'read-write',
-    reason: 'Antigravity CLI sign-in state, OAuth session metadata, and CLI configuration.',
-    resolvePath: ({ home }) => realpathIfExists(join(home, '.gemini')),
-  },
-  {
-    param: 'AGY_SUPPORT',
-    label: '~/Library/Application Support/Antigravity',
-    access: 'read-write',
-    reason: 'Antigravity application support and shared sign-in state on macOS.',
-    resolvePath: ({ home }) => realpathIfExists(join(home, 'Library', 'Application Support', 'Antigravity')),
-  },
-  {
-    param: 'AGY_CACHES',
-    label: '~/Library/Caches/com.google.antigravity',
-    access: 'read-write',
-    reason: 'Antigravity cache directory used during startup and sign-in.',
-    resolvePath: ({ home }) => realpathIfExists(join(home, 'Library', 'Caches', 'com.google.antigravity')),
-  },
-  {
-    param: 'AGY_KEYCHAINS',
-    label: '~/Library/Keychains',
+    param: 'AGY_UNIFIED_SESSION',
+    label: '~/.gemini/antigravity-unified-session',
     access: 'read',
-    reason: 'macOS login keychain files read by Security.framework during Google OAuth sign-in.',
-    resolvePath: ({ home }) => realpathIfExists(join(home, 'Library', 'Keychains')),
+    reason: 'Named Antigravity sign-in session marker file (read-only literal; never directories, settings, or conversations).',
+    resolvePath: ({ home }) => realpathIfExists(join(home, '.gemini', 'antigravity-unified-session')),
   },
   {
-    param: 'AGY_SECURITY_PREFS',
-    label: '~/Library/Preferences/com.apple.security.plist',
+    param: 'AGY_OAUTH_TOKEN',
+    label: '~/.gemini/antigravity-cli/antigravity-oauth-token-unified',
     access: 'read',
-    reason: 'macOS Security.framework keychain search-list preference read during sign-in.',
-    resolvePath: ({ home }) => realpathIfExists(join(home, 'Library', 'Preferences', 'com.apple.security.plist')),
+    reason: 'Named Antigravity CLI OAuth token file (read-only literal; never conversation history, brain, or settings).',
+    resolvePath: ({ home }) => realpathIfExists(join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token-unified')),
+  },
+  {
+    param: 'AGY_INSTALLATION_ID',
+    label: '~/.gemini/antigravity-cli/installation_id',
+    access: 'read',
+    reason: 'Named Antigravity CLI installation id file (read-only literal).',
+    resolvePath: ({ home }) => realpathIfExists(join(home, '.gemini', 'antigravity-cli', 'installation_id')),
+  },
+  {
+    param: 'AGY_CREDENTIAL_SCOPE',
+    label: '~/Library/Application Support/Antigravity/credential-user-scope',
+    access: 'read',
+    reason: 'Named Antigravity credential scope file (read-only literal; never cookies, storage, or Keychains).',
+    resolvePath: ({ home }) => realpathIfExists(join(home, 'Library', 'Application Support', 'Antigravity', 'credential-user-scope')),
   },
 ]);
 
@@ -93,21 +86,52 @@ function isExecutableFile(candidate: string): boolean {
   }
 }
 
-function resolveOnPath(name: string, env: NodeJS.ProcessEnv): string | null {
-  if (name === 'node' && isExecutableFile(process.execPath)) return realpathSync(process.execPath);
+function resolveOnPath(name: string, env: NodeJS.ProcessEnv): readonly [string, string] | null {
   for (const folder of (env.PATH ?? '').split(delimiter)) {
     if (!folder) continue;
     const candidate = join(folder, name);
-    if (isExecutableFile(candidate)) return realpathSync(candidate);
+    if (isExecutableFile(candidate)) return [resolve(candidate), realpathSync(candidate)];
+  }
+  if (name === 'node' && isExecutableFile(process.execPath)) {
+    return [resolve(process.execPath), realpathSync(process.execPath)];
   }
   return null;
 }
 
+interface ShebangRuntime {
+  readonly interpA: string;
+  readonly interpB: string;
+  readonly interpBLink: string;
+  readonly libA: string;
+  readonly libB: string;
+  readonly libC: string;
+}
+
+function interpreterLibs(interpReal: string, fallback: string): readonly [string, string, string] {
+  for (const prefix of ['/opt/homebrew', '/usr/local']) {
+    if (interpReal.startsWith(`${prefix}/Cellar/`) || interpReal.startsWith(`${prefix}/opt/`)) {
+      const ssl = ['openssl@4', 'openssl@3', 'openssl@1.1']
+        .map(name => join(prefix, 'etc', name))
+        .find(existsSync) ?? fallback;
+      return [join(prefix, 'opt'), join(prefix, 'Cellar'), ssl];
+    }
+  }
+  return [fallback, fallback, fallback];
+}
+
 /**
- * Native binaries (like the real `agy` Mach-O executable) need no other program in `process-exec`.
- * Only when the target file begins with `#!` (stand-in scripts in tests) do we allow its exact interpreter binary.
+ * Native binaries (like the real `agy` Mach-O executable) get zero extra executables or interpreter libraries.
+ * Only when the target file begins with `#!` (stand-in scripts in tests) do we allow its exact interpreter and runtime libs.
  */
-function shebangInterpreters(programReal: string, env: NodeJS.ProcessEnv): readonly [string, string] {
+function shebangRuntime(programReal: string, env: NodeJS.ProcessEnv): ShebangRuntime {
+  const native: ShebangRuntime = {
+    interpA: programReal,
+    interpB: programReal,
+    interpBLink: programReal,
+    libA: programReal,
+    libB: programReal,
+    libC: programReal,
+  };
   const header = Buffer.alloc(256);
   let bytesRead = 0;
   let fd: number | null = null;
@@ -115,26 +139,27 @@ function shebangInterpreters(programReal: string, env: NodeJS.ProcessEnv): reado
     fd = openSync(programReal, 'r');
     bytesRead = readSync(fd, header, 0, header.length, 0);
   } catch {
-    return [programReal, programReal];
+    return native;
   } finally {
     if (fd !== null) {
       try { closeSync(fd); } catch { /* Already closed. */ }
     }
   }
-  if (bytesRead < 3 || header[0] !== 0x23 || header[1] !== 0x21) {
-    return [programReal, programReal];
-  }
+  if (bytesRead < 3 || header[0] !== 0x23 || header[1] !== 0x21) return native;
   const firstLine = header.subarray(2, bytesRead).toString('utf8').split(/\r?\n/, 1)[0]?.trim() ?? '';
   const tokens = firstLine.split(/\s+/).filter(Boolean);
   const first = tokens[0];
-  if (!first) return [programReal, programReal];
+  if (!first) return native;
   const interpA = realpathIfExists(first);
   if ((first === '/usr/bin/env' || interpA === '/usr/bin/env') && tokens[1]) {
     const targetName = tokens[1] === '-S' ? tokens[2] : tokens[1];
     const resolved = targetName ? resolveOnPath(targetName, env) : null;
-    return [interpA, resolved ?? interpA];
+    const [interpBLink, interpB] = resolved ?? [interpA, interpA];
+    const [libA, libB, libC] = interpreterLibs(interpB, programReal);
+    return { interpA, interpB, interpBLink, libA, libB, libC };
   }
-  return [interpA, interpA];
+  const [libA, libB, libC] = interpreterLibs(interpA, programReal);
+  return { interpA, interpB: interpA, interpBLink: resolve(first), libA, libB, libC };
 }
 
 export interface LockedAgyInput {
@@ -156,18 +181,19 @@ export function lockedAgy(input: LockedAgyInput): LockedAgyResult {
   if (!isExecutableFile(input.executable)) return { ok: false, why: 'no-command' };
 
   const home = realpathIfExists(homedir());
-  const tmpRoot = realpathIfExists(tmpdir());
   const workspace = realpathSync(input.workspace);
   const programLink = resolve(input.executable);
   const programReal = realpathSync(programLink);
-  const [interpA, interpB] = shebangInterpreters(programReal, input.env);
+  const runtime = shebangRuntime(programReal, input.env);
 
   const params: Record<string, string> = {
-    HOME: home,
-    TMPROOT: tmpRoot,
     PROGRAM_LINK: programLink,
-    INTERP_A: interpA,
-    INTERP_B: interpB,
+    INTERP_A: runtime.interpA,
+    INTERP_B: runtime.interpB,
+    INTERP_B_LINK: runtime.interpBLink,
+    INTERP_LIB_A: runtime.libA,
+    INTERP_LIB_B: runtime.libB,
+    INTERP_LIB_C: runtime.libC,
   };
   for (const allowance of AGY_SANDBOX_ALLOWANCES) {
     params[allowance.param] = allowance.resolvePath({ home, workspace, program: programReal });

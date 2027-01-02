@@ -31,6 +31,8 @@ import {
   findConfigOption,
   groupAbsent,
   isAllowedAgyAgentMethod,
+  isAllowedAgyNotificationEnvelope,
+  isAllowedAgyResponseEnvelope,
   isAllowedPlainTextPromptResult,
   isAllowedPlainTextSessionUpdateParams,
   killGroup,
@@ -324,11 +326,14 @@ export async function askHeliumByAgy(
       try {
         msg = JSON.parse(line);
       } catch {
-        stop('failed');
+        const diag = classifyAgyFailureText(line);
+        if (diag.notSignedIn) stop('not-signed-in');
+        else if (diag.usageLimited || diag.quotaExhausted) stop('plan-used-up');
+        else stop('tool-attempted');
         return;
       }
       if (!isRecord(msg) || msg.jsonrpc !== '2.0') {
-        stop('failed');
+        stop('tool-attempted');
         return;
       }
 
@@ -346,7 +351,7 @@ export async function askHeliumByAgy(
           stop('tool-attempted');
           return;
         }
-        if (!isAllowedPlainTextSessionUpdateParams(msg.params, sessionId)) {
+        if (!isAllowedAgyNotificationEnvelope(msg) || !isAllowedPlainTextSessionUpdateParams(msg.params, sessionId)) {
           stop('tool-attempted');
           return;
         }
@@ -372,6 +377,11 @@ export async function askHeliumByAgy(
           messageParts.push(content.text);
           return;
         }
+        return;
+      }
+
+      if (!isAllowedAgyResponseEnvelope(msg)) {
+        stop('tool-attempted');
         return;
       }
 

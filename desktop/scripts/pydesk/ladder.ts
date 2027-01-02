@@ -235,14 +235,16 @@ async function climbWithRungs<Step extends string, Eye extends Step>(
 
     if (told && told.by !== 'words') onStep(told.by === 'model' ? `Haiku takes the wish for ${told.is === 'hard' ? 'a hard' : 'an easy'} one` : 'Nobody could say whether the wish is easy, so it is taken for a hard one');
     const all: Made<Step>[] = [], /** What came of the steps that made nothing after another had made something, for the person. */ more: string[] = [];
+    const answeredAskers = new Set<RungAsker>(), modelDeps = new Map<Step, ReadonlySet<RungAsker>>();
     let last: Below<Step> | null = null, /** The largest that gave an answer. */ top: Step | null = null;
     const askOf = (writer: RungAsker, looks: RungAsker, heard: { writer: number; looks: number }): AskModel => async (question, stop) => {
-      const isWriter = question.to === 'writer', asking = performance.now(), tell = (usd: number, letters = 0, tokens?: AnswerTokens): void => { answers.push({ to: question.to, about: question.about, usd, ms: Math.round(performance.now() - asking), letters, ...(tokens ? { tokens } : {}) }); };
-      try { const answer = await (isWriter ? writer : looks).ask(question, stop); heard[isWriter ? 'writer' : 'looks'] += 1; tell(answer.usd, answer.text.length, answer.tokens); return answer; } catch (error) { tell((error as { readonly usd?: number }).usd ?? 0); throw error; }
+      const isWriter = question.to === 'writer', asker = isWriter ? writer : looks, asking = performance.now(), tell = (usd: number, letters = 0, tokens?: AnswerTokens): void => { answers.push({ to: question.to, about: question.about, usd, ms: Math.round(performance.now() - asking), letters, ...(tokens ? { tokens } : {}) }); };
+      try { const answer = await asker.ask(question, stop); answeredAskers.add(asker); heard[isWriter ? 'writer' : 'looks'] += 1; tell(answer.usd, answer.text.length, answer.tokens); return answer; } catch (error) { tell((error as { readonly usd?: number }).usd ?? 0); throw error; }
     };
     const active = rungs.slice(rungs.indexOf(start)).filter((model) => !skipped.has(model));
     for (let index = 0; index < active.length; index += 1) {
       const model = active[index]!, next = active[index + 1] ?? null, isTop = model === topStep, name = `${own.steps.length + 1}-${model}`, stepFrom = performance.now(), stepPlan = planUsd(), first = answers.length, heard = { writer: 0, looks: 0 }, writer = writerOf(model), at = join(folder, name);
+      modelDeps.set(model, new Set(answeredAskers));
       // A way that is known to be closed is not begun: nothing is opened for it, and what there is stands.
       if (last && (own.lost = writer.lost())) break;
       const before = toldUp(names, last && !all.some((one) => one === last) ? [...all, last] : all);
@@ -319,15 +321,24 @@ async function climbWithRungs<Step extends string, Eye extends Step>(
       }
     });
 
-    const taintedWriters = new Set<Step>(active.filter((model) => isTainted(writerOf(model))));
+    const taintedAskers = new Set<RungAsker>([
+      ...active.map((model) => writerOf(model)).filter(isTainted),
+      ...(isTainted(eye) ? [eye] : []),
+    ]);
     const eyeTaintedNow = isTainted(eye);
+    const isStepTainted = (model: Step): boolean => {
+      if (taintedAskers.has(writerOf(model))) return true;
+      const deps = modelDeps.get(model);
+      return deps ? [...deps].some((asker) => taintedAskers.has(asker)) : false;
+    };
     let finalChoice = choice;
-    if (taintedWriters.size > 0 || eyeTaintedNow) {
-      const taintMessage = active.map((model) => writerOf(model)).find(isTainted)?.lost() ?? (eyeTaintedNow ? eye.lost() : null);
+    if (taintedAskers.size > 0) {
+      const taintMessage = [...taintedAskers].map((asker) => asker.lost()).find(Boolean) ?? null;
       if (taintMessage) own.lost = taintMessage;
+      more.length = 0;
       for (let i = 0; i < own.steps.length; i += 1) {
         const step = own.steps[i]!;
-        if (taintedWriters.has(step.model)) {
+        if (isStepTainted(step.model)) {
           own.steps[i] = { ...step, end: 'lost', files: [], note: own.lost ?? '', doubts: [], question: null, up: null };
         } else if (eyeTaintedNow) {
           const keptMade = all.find(({ model }) => model === step.model);
@@ -340,7 +351,7 @@ async function climbWithRungs<Step extends string, Eye extends Step>(
         }
       }
       const cleanAll = all
-        .filter(({ model }) => !taintedWriters.has(model))
+        .filter(({ model }) => !isStepTainted(model))
         .map((item) => (eyeTaintedNow ? { ...item, ran: stripEyeText(item.ran) } : item));
       const keptClean = cleanAll.at(-1) ?? null;
       finalChoice = keptClean
@@ -349,9 +360,9 @@ async function climbWithRungs<Step extends string, Eye extends Step>(
     }
 
     const chosenTokens = sumTokens(answers.slice(answered).map(({ tokens }) => tokens));
-    if (finalChoice) own.chosen = { by: finalChoice.by, why: finalChoice.why, compared: finalChoice.compared, model: pairs ? top : null, looks: heard.writer, seconds: inSeconds(pairs ? performance.now() - choosing : 0), cents: cents(answers.slice(answered).reduce((sum, { usd }) => sum + usd, 0)), planCents: cents(planUsd() - planBefore), ...(chosenTokens ? { tokens: chosenTokens } : {}) };
+    if (finalChoice) own.chosen = { by: finalChoice.by, why: finalChoice.why, compared: finalChoice.compared, model: pairs && taintedAskers.size === 0 ? top : null, looks: heard.writer, seconds: inSeconds(pairs ? performance.now() - choosing : 0), cents: cents(answers.slice(answered).reduce((sum, { usd }) => sum + usd, 0)), planCents: cents(planUsd() - planBefore), ...(chosenTokens ? { tokens: chosenTokens } : {}) };
 
-    const fallbackLast = last && !taintedWriters.has(last.model) ? (eyeTaintedNow && last.ran ? { ...last, ran: stripEyeText(last.ran) } : last) : null;
+    const fallbackLast = last && !isStepTainted(last.model) ? (eyeTaintedNow && last.ran ? { ...last, ran: stripEyeText(last.ran) } : last) : null;
     const { at: where, ran = null } = finalChoice?.made ?? fallbackLast ?? { at: folder }, doubts = [...(finalChoice?.told ?? []), ...more, own.lost ?? ''].filter(Boolean);
     const made = ran?.end ?? { end: 'refused', files: [], note: '', doubts: [], question: null } satisfies OneGoEnd;
     const end: OneGoEnd = made.end === 'refused' ? { ...made, note: [made.note, ...doubts].filter(Boolean).join(' ') || 'No answer could be used.' } : { ...made, end: doubts.length ? 'in doubt' : made.end, doubts: [...made.doubts, ...doubts] };
