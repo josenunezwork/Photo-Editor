@@ -429,12 +429,16 @@ def fill_nonflat_behind(img, alpha_u8, rgb_u8, guessed, entry, occluded, fill, s
     return part_ok, whys
 
 
+def stacked(built):
+    """The pictures of these parts from front to back, with what lies beneath a part's edge (its .seam) right under it."""
+    return [layer for one in built for layer in ((one,) if isinstance(one, np.ndarray) else (one.img, one.seam)) if layer is not None]
+
+
 def composite(built, size):
     """Stack all built parts back to front onto clear using standard Porter-Duff source-over."""
     height, width = size
     canvas = np.zeros((height, width, 4), np.uint8)
-    for one in reversed(built):
-        top = one.img
+    for top in reversed(stacked(built)):
         x, y, wide, high = cv2.boundingRect(top[..., 3])
         if not wide:
             continue

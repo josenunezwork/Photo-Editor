@@ -132,7 +132,8 @@ const unknownWord = (): never => { throw new Sentence(`The first word after “a
 /** How each word is written, a line each. */
 /** A way of `python --say`, so it stands beside it. */
 const LADDER_LIKE = 'npm run ask -- python --in <photo or folder> --out <new folder> --say "<the wish>" --ladder [--start haiku|helium|opus] [--looker haiku|helium] [--helium agy]';
-export const helpText = (): string => ['Your wish is my command.', ...Object.entries(TAKES).flatMap(([word, { like }]) => (word === 'python' ? [like, LADDER_LIKE, ...Object.values(OWN_LIKE)] : [like])), 'npm run ask:way -- plan', 'All of it: docs/agents/ask-cli.md'].join('\n');
+const COMPLETE_LIKE = 'npm run ask -- python --in <photo or folder> --out <new folder> --say "<the wish>" --complete [--most <dollars>]   (parts hidden behind others may be completed by Google’s image model)';
+export const helpText = (): string => ['Your wish is my command.', ...Object.entries(TAKES).flatMap(([word, { like }]) => (word === 'python' ? [like, LADDER_LIKE, COMPLETE_LIKE, ...Object.values(OWN_LIKE)] : [like])), 'npm run ask:way -- plan', 'All of it: docs/agents/ask-cli.md'].join('\n');
 const missing = (like: string): never => { throw new Sentence(`Something is missing in this command. It goes like this: ${like}`); };
 function twiceIn({ ladder, start, twice }: { readonly [name in Flag]?: unknown }): boolean {
   if (twice === true && (ladder === true || start !== undefined)) throw new Sentence('--twice and --ladder are two ways to a better result. Take one of them.');

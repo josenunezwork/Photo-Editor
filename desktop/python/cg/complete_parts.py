@@ -5,7 +5,8 @@ import cv2
 import numpy as np
 
 from .asked import asked, picture_of
-from .part_fill import hidden_hole
+from .part_fill import composite, hidden_hole, measure_reconstruction
+from .part_seams import keep_photo_at_seams
 from .parts import Part, Parts, _place_of
 from .pictures import picture
 from .seeing import NoFinder, find
@@ -39,10 +40,14 @@ PERSON_OVERLAP_LARGE_SHARE = 0.05
 
 # Half of the widest strip that two neighbouring masks leave between them.
 SEAM_REACH = 8
-OWN_COLOR_WITHIN = 40.0
 # A thing with more of its seen pixels than this as white as the sheet keeps its white parts.
 WHITE_THING_SHARE = 0.03
 MAX_SPECK_PX = 24
+# A shut-in place is an opening when it is this near to the sheet's ground, and the ground itself is no white.
+OPENING_WITHIN = 9.0
+WHITEST_GROUND = 242.0
+# Closer to the photo than this, a worked-out color still is the photo's.
+RECKONED_OFF = 4
 
 AI_LAYER_SUFFIX = ' (part made by AI)'
 AI_LAYER_NOTE = 'Part of this layer was completed by AI behind the real pixels.'
@@ -149,9 +154,20 @@ def _nearest(mask):
     return far, ys[at[label]], xs[at[label]]
 
 
+def _color_around(rgb, mask, ys, xs):
+    """The mean color of `mask` around the pixel of it that lies nearest to each place, and how far that is."""
+    weight = mask.astype(np.float32)
+    share = cv2.boxFilter(weight, -1, (9, 9), normalize=False)
+    far, ny, nx = _nearest(mask)
+    at = ny[ys, xs], nx[ys, xs]
+    mean = np.stack([cv2.boxFilter(rgb[..., c].astype(np.float32) * weight, -1, (9, 9), normalize=False)[at] for c in range(3)], axis=-1)
+    return mean / share[at][:, None], far[ys, xs]
+
+
 def _fillable(solid, covered, photo_rgb=None):
     """What may be made: what a front part covers, in full or in part, and of the narrow strip that neither mask took
-    the pixels with the piece on one side and the cover on the other, or where the photo shows the piece's own color.
+    the pixels with the piece on one side and the cover on the other. At a corner, where that is not plain,
+    not what the photo shows as the open ground beside it.
     Everything else that no front part covers is seen in the photo, and a made pixel would hide it."""
     may = covered & ~solid
     strip = _closed(solid | covered, SEAM_REACH) & ~solid & ~covered
@@ -163,10 +179,14 @@ def _fillable(solid, covered, photo_rgb=None):
     ys, xs = np.nonzero(strip)
     to_s = np.stack([sy[ys, xs] - ys, sx[ys, xs] - xs], axis=-1).astype(np.float32)
     to_c = np.stack([cy[ys, xs] - ys, cx[ys, xs] - xs], axis=-1).astype(np.float32)
-    facing = (to_s * to_c).sum(axis=-1) <= -0.3 * np.hypot(*to_s.T) * np.hypot(*to_c.T)
-    if photo_rgb is not None:
-        own = photo_rgb[sy[ys, xs], sx[ys, xs]].astype(np.float32) - photo_rgb[ys, xs].astype(np.float32)
-        facing |= np.linalg.norm(own, axis=-1) <= OWN_COLOR_WITHIN
+    across = (to_s * to_c).sum(axis=-1) / (np.hypot(*to_s.T) * np.hypot(*to_c.T))
+    facing = across <= -0.3
+    opened = ~(solid | covered | strip)
+    if photo_rgb is not None and opened.any():
+        here = photo_rgb[ys, xs].astype(np.float32)
+        ground, far_g = _color_around(photo_rgb, opened, ys, xs)
+        own, _ = _color_around(photo_rgb, solid, ys, xs)
+        facing &= (across <= -0.9) | (far_g > 3 * SEAM_REACH) | (2 * np.linalg.norm(here - ground, axis=-1) >= np.linalg.norm(here - own, axis=-1))
     may[ys[facing], xs[facing]] = True
     # What is then shut in on all sides is the strip's too; what opens to the rest of the photo is not.
     left = ~(solid | covered | may)
@@ -722,6 +742,32 @@ def _clean_soft_border_rim(orig_rgba, orig_vis, fill_rgb, fill_alpha, allowed_ri
     return rgb_work, a_work
 
 
+def _reckoned(rgba, covered, photo):
+    """Seen pixels of a piece whose color cg.parts worked out beneath a front part's soft edge, where the photo shows another."""
+    if covered is None or photo is None:
+        return np.zeros(rgba.shape[:2], bool)
+    return covered & (rgba[..., 3] > 0) & (np.abs(rgba[..., :3].astype(np.int16) - photo[..., :3]).max(axis=-1) > RECKONED_OFF)
+
+
+def _mend_reckoned(out_rgba, reckoned):
+    """Carry the colors on both sides over the thin line of worked-out pixels along the old border."""
+    line = reckoned & (out_rgba[..., 3] == 255)
+    x, y, wide, high = cv2.boundingRect(line.astype(np.uint8))
+    if not wide:
+        return out_rgba
+    spot = np.s_[max(0, y - 8):y + high + 8, max(0, x - 8):x + wide + 8]
+    line, rgb, whole = line[spot], out_rgba[spot][..., :3].copy(), out_rgba[spot][..., 3] == 255
+    known = whole & ~line
+    if not known.any():
+        return out_rgba
+    _, ys, xs = _nearest(known)
+    rgb[~known] = rgb[ys[~known], xs[~known]]
+    mended = cv2.inpaint(rgb, line.astype(np.uint8), 3, cv2.INPAINT_TELEA)
+    out = out_rgba.copy()
+    out[spot][line, :3] = mended[line]
+    return out
+
+
 def _detect_neighbour_corner(orig_vis, orig_any, occ_crop, bg_l2, fg_thresh):
     """Detect a small protruding corner in the real mask that the model treated as plain background.
     Returns pixel count if present (told honestly, never hidden/erased)."""
@@ -744,16 +790,27 @@ def _detect_neighbour_corner(orig_vis, orig_any, occ_crop, bg_l2, fg_thresh):
     return total
 
 
-def _is_paper(gen_f, gen_bg_rgb, fg_thresh, real_rgb):
-    """The sheet's empty ground in the made picture. It often comes back whiter than it went out, in a thin halo or
-    between two straps, so that counts as empty too, unless the thing itself is white in places."""
+def _is_paper(gen_f, gen_bg_rgb, fg_thresh, real_rgb, empty):
+    """The sheet's empty ground in the made picture: what hangs together with its outer margin or with `empty`, where
+    the photo shows that the thing is not. It often comes back whiter than it went out, so white counts too, unless
+    the thing itself is white in places. Shut in by the thing, only the sheet's own gray is an opening: white is a tag."""
     off = gen_f - gen_bg_rgb
     paper = (np.linalg.norm(off, axis=-1) <= fg_thresh) & (np.abs(off).max(axis=-1) <= fg_thresh * 0.75)
     ground = float(gen_bg_rgb.min())
     white = lambda rgb: (rgb.min(axis=-1) >= ground - 4.0) & (rgb.max(axis=-1) - rgb.min(axis=-1) <= 12.0)
-    if float(white(real_rgb).mean()) < WHITE_THING_SHARE:
+    margin = np.zeros(paper.shape, bool)
+    margin[[0, -1]] = margin[:, [0, -1]] = True
+    start = paper & (margin | empty)
+    if real_rgb.size and float(white(real_rgb).mean()) < WHITE_THING_SHARE:
         paper |= white(gen_f)
-    return paper
+    n_cc, cc, stats, _ = cv2.connectedComponentsWithStats(paper.astype(np.uint8), connectivity=4)
+    is_empty = np.isin(np.arange(n_cc), np.unique(cc[start]))
+    if ground <= WHITEST_GROUND:
+        for k in np.flatnonzero(~is_empty & (stats[:, cv2.CC_STAT_AREA] > MAX_SPECK_PX)):
+            x, y, wide, high = stats[k, :4]
+            one = np.s_[y:y + high, x:x + wide]
+            is_empty[k] = np.abs(np.median(gen_f[one][cc[one] == k], axis=0) - gen_bg_rgb).max() <= OPENING_WITHIN
+    return paper & is_empty[cc]
 
 
 def _made_matte(aligned_gen, paper, solid, fillable):
@@ -850,7 +907,7 @@ def complete_piece_from_sheet(placement, gen_sheet_rgb, sheet_size=(SHEET_SIZE, 
     fg_thresh = float(np.clip(5.0 * bg_std + 10.0, 14.0, 26.0))
     fillable = placement.get('crop_fillable')
     fillable = (occ_crop | mark_crop if fillable is None else fillable) & ~orig_vis
-    paper = _is_paper(aligned_gen.astype(np.float32), gen_bg_rgb, fg_thresh, orig_rgba[orig_vis][:, :3].astype(np.float32))
+    paper = _is_paper(aligned_gen.astype(np.float32), gen_bg_rgb, fg_thresh, orig_rgba[orig_vis][:, :3].astype(np.float32), ~fillable & ~orig_any)
     fill_alpha, made_rgb = _made_matte(aligned_gen, paper, orig_vis, fillable)
 
     filled_px = int((fill_alpha > 0.5).sum())
@@ -932,9 +989,12 @@ def complete_piece_from_sheet(placement, gen_sheet_rgb, sheet_size=(SHEET_SIZE, 
     out_rgba[..., 3] = np.clip(np.rint(a_out * 255.0), 0, 255).astype(np.uint8)
     out_rgba[orig_vis] = orig_rgba[orig_vis]
     out_rgba[a_fill == 0.0] = orig_rgba[a_fill == 0.0]
+    reckoned = _reckoned(orig_rgba, placement.get('crop_covered'), placement.get('crop_photo'))
+    out_rgba = _mend_reckoned(out_rgba, reckoned & (cv2.dilate(fill_bin.astype(np.uint8), _disc(4)) > 0))
 
     # Guarantee bit-exact equality on all opaque real pixels.
-    if not np.array_equal(out_rgba[orig_vis], orig_rgba[orig_vis]):
+    true_vis = orig_vis & ~reckoned
+    if not np.array_equal(out_rgba[true_vis], orig_rgba[true_vis]):
         raise AssertionError('Opaque real pixels were modified during completion.')
 
     corner_px = _detect_neighbour_corner(orig_vis, orig_any, occ_crop, bg_l2, fg_thresh)
@@ -948,7 +1008,7 @@ def complete_piece_from_sheet(placement, gen_sheet_rgb, sheet_size=(SHEET_SIZE, 
     }
 
 
-def complete_ground_from_reply(rest_part, gen_ground_rgb, photo_alpha=None):
+def complete_ground_from_reply(rest_part, gen_ground_rgb, photo_alpha=None, reckoned=None):
     """Align, validate, mend rim & grain, and lay a generated clean ground BEHIND real visible ground pixels."""
     orig_rgba = rest_part.img
     h, w = orig_rgba.shape[:2]
@@ -982,7 +1042,8 @@ def complete_ground_from_reply(rest_part, gen_ground_rgb, photo_alpha=None):
     lp_l1 = lp_diff[vis_erode].mean(axis=-1)
     lp_mean_l1 = float(lp_l1.mean()) if lp_l1.size else 0.0
 
-    fill_mask = (~orig_vis) & (orig_a_f < target_alpha - 1e-4)
+    # Where the photo itself is see-through, more ground beneath a front part would show through it.
+    fill_mask = (~orig_vis) & (orig_a_f < target_alpha - 1e-4) & (target_alpha == 1.0)
     filled_px = int(fill_mask.sum())
     reasons = []
     shift_mag = float(np.hypot(shift_x, shift_y))
@@ -1050,7 +1111,11 @@ def complete_ground_from_reply(rest_part, gen_ground_rgb, photo_alpha=None):
     out_rgba[..., 3] = np.clip(np.rint(a_out * 255.0), 0, 255).astype(np.uint8)
     out_rgba[orig_vis] = orig_rgba[orig_vis]
     out_rgba[~fill_mask] = orig_rgba[~fill_mask]
-    if not np.array_equal(out_rgba[orig_vis], orig_rgba[orig_vis]):
+    true_vis = orig_vis
+    if reckoned is not None:
+        out_rgba = _mend_reckoned(out_rgba, reckoned & (cv2.dilate(fill_mask.astype(np.uint8), _disc(4)) > 0))
+        true_vis = orig_vis & ~reckoned
+    if not np.array_equal(out_rgba[true_vis], orig_rgba[true_vis]):
         raise AssertionError('Opaque real ground pixels were modified during completion.')
 
     return {'accepted': True, 'reasons': [], 'metrics': metrics, 'out_rgba': out_rgba, 'fill_mask': fill_mask}
@@ -1071,6 +1136,7 @@ def _copy_part(one):
         one.guessed.copy(),
         one.note,
         one.ai_filled,
+        None if one.seam is None else one.seam.copy(),
         getattr(one, '_is_rest', False),
         getattr(one, '_occluded', None),
         getattr(one, '_covered', None),
@@ -1105,7 +1171,7 @@ def _prior_recon_state(parts):
     return True, [], []
 
 
-def _rebuild_parts(updated, size, left, photo, extra_notes=(), prior_ok=True, prior_reasons=(), prior_notes=()):
+def _rebuild_parts(updated, size, left, photo, extra_notes=(), prior_ok=True, prior_reasons=(), prior_notes=(), flat_cleaned=None):
     reasons = [r for r in prior_reasons if r]
     if left:
         reasons.append('Not found: ' + '; '.join(f'{one.name} ({one.why})' for one in left) + '.')
@@ -1128,6 +1194,7 @@ def _rebuild_parts(updated, size, left, photo, extra_notes=(), prior_ok=True, pr
         _recon_ok=prior_ok,
         _recon_reasons=list(prior_reasons),
         _recon_notes=list(prior_notes),
+        _flat_cleaned=flat_cleaned,
     )
 
 
@@ -1136,7 +1203,8 @@ def complete_parts(parts, ground=False, img=None):
     """cg.complete_parts(parts, ground=False, img=None) -> parts with hidden areas completed behind real pixels by the image model when the person agrees; ground=True also completes "the rest". Leaves people out; returns parts unchanged when declined or unavailable.
 
     Only pieces that cg.parts marked "hidden, not filled" are considered, up to four non-background pieces on one 2K sheet and optionally "the rest" as a second picture.
-    Nothing is sent without the person's yes and within the spending cap. Pieces showing a part of a person are never completed. Refused or drifted completions leave the original clear holes untouched; real solid pixels stay bit-exact, and completed layers are marked as partly made by AI."""
+    Nothing is sent without the person's yes and within the spending cap. Pieces showing a part of a person are never completed. Refused or drifted completions leave the original clear holes untouched; real solid pixels stay bit-exact, and completed layers are marked as partly made by AI.
+    With all layers on, the picture is still the photo: a front part then has .seam, what the photo shows at its edge, to lay right beneath its .img (None elsewhere). .doc, .save and .ok count it in; leave it out where the front part is hidden or stands alone."""
     if not isinstance(parts, Parts):
         raise WrongCall('parts must be what cg.parts gave back.')
     if not isinstance(ground, bool):
@@ -1150,14 +1218,14 @@ def complete_parts(parts, ground=False, img=None):
             )
     else:
         photo = getattr(parts, '_photo', None)
-    if photo is None and parts:
-        h, w = size
-        photo = np.zeros((h, w, 4), np.uint8)
+    if photo is None:
+        photo = composite(parts, size)
+    flat_cleaned = getattr(parts, '_flat_cleaned', None)
     updated = [_copy_part(one) for one in parts]
     prior_ok, prior_reasons, prior_notes = _prior_recon_state(parts)
     notes = []
 
-    person_masks = _detect_person_masks(photo) if photo is not None else []
+    person_masks = _detect_person_masks(photo)
     thing_candidates = []
     rest_candidate = None
 
@@ -1178,7 +1246,7 @@ def complete_parts(parts, ground=False, img=None):
             one.why = f'{one.why} {msg}'.strip() if msg not in one.why else one.why
             notes.append(f'{one.name}: {msg}')
             continue
-        may = _fillable(one.img[..., 3] == 255, _covered_for(parts, idx, size), None if photo is None else photo[..., :3])
+        may = _fillable(one.img[..., 3] == 255, _covered_for(parts, idx, size), photo[..., :3]) & (photo[..., 3] == 255)
         thing_candidates.append((idx, one, _occluded_for(parts, idx, size), may))
 
     if len(thing_candidates) > MAX_THINGS_PER_SHEET:
@@ -1190,7 +1258,7 @@ def complete_parts(parts, ground=False, img=None):
             notes.append(f'{skipped.name}: {msg}')
 
     if not thing_candidates and rest_candidate is None:
-        return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_reasons=prior_reasons, prior_notes=prior_notes)
+        return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_reasons=prior_reasons, prior_notes=prior_notes, flat_cleaned=flat_cleaned)
 
     sent_pictures = []
     placements = []
@@ -1203,7 +1271,7 @@ def complete_parts(parts, ground=False, img=None):
             sent_pictures.append(sheet_rgba)
 
     has_ground = False
-    if rest_candidate is not None and photo is not None and (photo[..., 3] > 0).any():
+    if rest_candidate is not None and (photo[..., 3] > 0).any():
         # Downscale photo to <= 2048 on long edge for the second picture if larger.
         ph, pw = photo.shape[:2]
         scale = min(1.0, SHEET_SIZE / max(ph, pw))
@@ -1214,7 +1282,7 @@ def complete_parts(parts, ground=False, img=None):
         has_ground = True
 
     if not sent_pictures:
-        return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_reasons=prior_reasons, prior_notes=prior_notes)
+        return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_reasons=prior_reasons, prior_notes=prior_notes, flat_cleaned=flat_cleaned)
 
     tool_args = {
         'pieces': [p['name'][:200] for p in placements],
@@ -1227,12 +1295,12 @@ def complete_parts(parts, ground=False, img=None):
         value, blocks = asked('complete_parts', tool_args, sent_pictures)
     except RuntimeError as error:
         notes.append(str(error))
-        return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_reasons=prior_reasons, prior_notes=prior_notes)
+        return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_reasons=prior_reasons, prior_notes=prior_notes, flat_cleaned=flat_cleaned)
 
     if not value.get('available', False) or not value.get('agreed', False):
         why = value.get('why') or 'Hidden areas were left clear.'
         notes.append(why)
-        return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_reasons=prior_reasons, prior_notes=prior_notes)
+        return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_reasons=prior_reasons, prior_notes=prior_notes, flat_cleaned=flat_cleaned)
 
     returned_specs = value.get('pictures', [])
     partial_why = value.get('partialWhy') or ''
@@ -1243,6 +1311,9 @@ def complete_parts(parts, ground=False, img=None):
         gen_sheet = picture_of(blocks[block_idx], spec['width'], spec['height'])[..., :3]
         block_idx += 1
         for p in placements:
+            x0, y0, x1, y1 = p['crop_box']
+            p['crop_covered'] = _covered_for(parts, p['part_idx'], size)[y0:y1, x0:x1]
+            p['crop_photo'] = photo[y0:y1, x0:x1]
             res = complete_piece_from_sheet(p, gen_sheet)
             target = updated[p['part_idx']]
             if not res['accepted']:
@@ -1273,7 +1344,7 @@ def complete_parts(parts, ground=False, img=None):
         if block_idx < len(blocks) and block_idx < len(returned_specs):
             spec = returned_specs[block_idx]
             gen_ground = picture_of(blocks[block_idx], spec['width'], spec['height'])[..., :3]
-            res_g = complete_ground_from_reply(rest_target, gen_ground, photo_alpha=photo[..., 3] if photo is not None else None)
+            res_g = complete_ground_from_reply(rest_target, gen_ground, photo_alpha=photo[..., 3], reckoned=_reckoned(rest_target.img, _covered_for(parts, rest_idx, size), photo))
             target = updated[rest_idx]
             if not res_g['accepted']:
                 why_ref = f'completion refused ({"; ".join(res_g["reasons"])}).'
@@ -1297,4 +1368,9 @@ def complete_parts(parts, ground=False, img=None):
     elif partial_why:
         notes.append(partial_why)
 
-    return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_reasons=prior_reasons, prior_notes=prior_notes)
+    if any(now.ai_filled and not was.ai_filled for was, now in zip(parts, updated)):
+        keep_photo_at_seams(photo, parts, updated)
+        recon_ok, reasons, recon_notes = measure_reconstruction(photo, updated, flat_cleaned)
+        prior_ok = prior_ok and recon_ok
+        prior_reasons, prior_notes = list(dict.fromkeys([*prior_reasons, *reasons])), list(dict.fromkeys([*prior_notes, *recon_notes]))
+    return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_reasons=prior_reasons, prior_notes=prior_notes, flat_cleaned=flat_cleaned)

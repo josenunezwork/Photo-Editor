@@ -157,8 +157,9 @@ export async function cliPictureRoad(options: {
   readonly remainingUsd?: () => number;
   readonly agree: (plan: CompletePartsPlan) => Promise<boolean>;
   readonly onSpent?: (usd: number, pictures: number) => void;
+  readonly onCapStop?: () => void;
 }): Promise<PictureRoad> {
-  const { agree, capUsd, folder, googleKey, isAgyRequested = false, maxPictures, onSpent, purse, remainingUsd, state } = options;
+  const { agree, capUsd, folder, googleKey, isAgyRequested = false, maxPictures, onCapStop, onSpent, purse, remainingUsd, state } = options;
   if (isAgyRequested) {
     return {
       unavailableWhy: 'No road for made pictures is set up here: Antigravity for made pictures runs only through the desktop engine, not standalone CLI, so hidden areas were left clear.',
@@ -183,6 +184,7 @@ export async function cliPictureRoad(options: {
     ...(remainingUsd ? { remainingUsd } : {}),
     agree,
     ...(onSpent ? { onSpent } : {}),
+    ...(onCapStop ? { onCapStop } : {}),
     close: async () => { if (closed) return; closed = true; await close(); },
   };
 }

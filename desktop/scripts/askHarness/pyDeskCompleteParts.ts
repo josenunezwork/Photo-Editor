@@ -82,6 +82,8 @@ export interface PictureRoad {
   /** Asked BEFORE anything leaves. Must return true to send; absent means never send. */
   readonly agree?: (plan: CompletePartsPlan) => Promise<boolean>;
   readonly onSpent?: (usd: number, pictures: number) => void;
+  /** The spending cap, not the count of pictures, kept a picture from being sent. */
+  readonly onCapStop?: () => void;
   readonly close?: () => void | Promise<void>;
 }
 
@@ -267,6 +269,7 @@ export function completePartsTool(road?: PictureRoad, state: CompletePartsGateSt
             const roomByDynamic = road.remainingUsd ? Math.max(0, road.remainingUsd()) : Infinity;
             const room = Math.min(roomByCap, roomByPurse, roomByDynamic);
             if (holdUsd > room + EPS) {
+              road.onCapStop?.();
               const shownCap = Math.min(cap.usd, road.purse ? road.purse.mostUsd : cap.usd);
               return `This would exceed the spending cap (${moneyText(shownCap)}), so nothing was sent.`;
             }
@@ -338,6 +341,7 @@ export function completePartsTool(road?: PictureRoad, state: CompletePartsGateSt
                   state.pictures = Math.max(0, state.pictures - 1);
                 }
                 const shownCap = Math.min(cap.usd, road.purse ? road.purse.mostUsd : cap.usd);
+                road.onCapStop?.();
                 partialWhy = `The remaining picture would exceed the spending cap (${moneyText(shownCap)}), so it was not sent.`;
                 break;
               }

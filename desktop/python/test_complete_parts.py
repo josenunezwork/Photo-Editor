@@ -12,6 +12,7 @@ import cg
 from cg import link
 
 cp = importlib.import_module('cg.complete_parts')
+pf = importlib.import_module('cg.part_fill')
 
 H, W = 180, 220
 
@@ -84,6 +85,38 @@ def _quiet(work):
         return work(), buf.getvalue()
 
 
+def _shown(img, photo):
+    """Solid pixels of a part that are the photo's own, not worked out beneath the soft edge of a front part."""
+    return (img[..., 3] == 255) & (img[..., :3] == photo[..., :3]).all(axis=-1)
+
+
+def _stack(pictures, size):
+    return pf.composite(pictures, size)
+
+
+def _of_doc(page):
+    """The pictures of a cg.doc from front to back, each in its place."""
+    out = []
+    for spec, img, _ in page._layers:
+        x, y = spec['at']
+        whole = np.zeros((page.height, page.width, 4), np.uint8)
+        whole[y:y + img.shape[0], x:x + img.shape[1]] = img
+        out.insert(0, whole)
+    return out
+
+
+def _sheet_reply(paint):
+    """A stand-in for the image model: `paint` draws on the sheet, given where the marker lies."""
+    def handler(_args, given):
+        sheet = given[0][..., :3].copy()
+        mark = np.abs(sheet.astype(np.int16) - cp.MARK_RGB_MINT.astype(np.int16)).max(axis=-1) < 28
+        # Its half-mixed rim, too, as a model does.
+        paint(sheet, cv2.dilate(mark.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0)
+        reply = np.dstack([sheet, np.full(sheet.shape[:2], 255, np.uint8)])
+        return {'ok': True, 'value': {'available': True, 'agreed': True, 'pictures': [{'width': reply.shape[1], 'height': reply.shape[0]}]}}, [np.ascontiguousarray(reply).tobytes()]
+    return handler
+
+
 def _replace_marker_with(sheet_rgba, fill_color, blur_sigma=0.0):
     """Stand-in reply: replace mint-green marker pixels on the sheet with `fill_color` (optionally blurred)."""
     # Work at 1K (1024x1024) like the signed-in trial reply so the unit test stays fast and exercises scaling too.
@@ -108,6 +141,18 @@ class CompletePartsTest(unittest.TestCase):
         front_bar[25:160, 35:115] = 1.0
         img = _compose([(bg, np.ones((H, W), np.float32)), (blue_tex, back_box), (red_tex, front_bar)])
         return img, bg, blue_tex, back_box, front_bar
+
+    def _check_stack(self, photo, before, done):
+        """All layers on, the completed parts look as they did before, in .doc and in single pictures, and only completed parts changed."""
+        size = photo.shape[:2]
+        self.assertTrue(done._recon_ok, done.why)
+        now = _stack(done, size)
+        self.assertTrue(np.array_equal(now, _stack(before, size)))
+        self.assertLessEqual(int(np.abs(now.astype(np.int16) - photo).max()), pf.SOFT_TOLERANCE)
+        self.assertTrue(np.array_equal(_stack(_of_doc(done.doc), size), now))
+        for was, one in zip(before, done):
+            if not one.ai_filled:
+                self.assertTrue(np.array_equal(was.img, one.img))
 
     def test_parts_stays_on_device_and_complete_returns_unchanged_when_nothing_set_up(self):
         img, _, _, back_box, front_bar = self._scene_with_occluded_box()
@@ -154,7 +199,7 @@ class CompletePartsTest(unittest.TestCase):
 
         # Real solid pixels on BOTH completed piece and completed ground stay bit-exact!
         self.assertTrue(np.array_equal(done[1].img[orig_solid], orig_pixels))
-        rest_solid = res[2].img[..., 3] == 255
+        rest_solid = _shown(res[2].img, img)
         self.assertTrue(np.array_equal(done[2].img[rest_solid], res[2].img[rest_solid]))
 
         # Hidden area of blue box was filled behind, and layer name + doc + note say AI.
@@ -583,7 +628,7 @@ class CompletePartsTest(unittest.TestCase):
 
             # Case C: Clean reconstruction (_recon_ok=True) with only the hidden part -> ok cleanly becomes True after completion.
             clean_parts = cp.Parts(
-                [base[0], base[1]],
+                [base[0], base[1], manual_parts[2]],
                 scene_img.shape[:2],
                 False,
                 f'{base[1].name}: {base[1].why}',
@@ -671,12 +716,13 @@ class CompletePartsTest(unittest.TestCase):
 
         bag_before, bag_after = before[1], done[1]
         self.assertTrue(bag_after.ai_filled, bag_after.why)
-        orig_solid = bag_before.img[..., 3] == 255
         orig_soft = (bag_before.img[..., 3] > 0) & (bag_before.img[..., 3] < 255)
         # Confirm real cg.parts precondition: soft border pixels are disjoint from _occluded (t_live == 0).
         self.assertEqual(int((orig_soft & bag_before._occluded).sum()), 0)
         # 1. Solid real pixels stay bit-exact.
-        self.assertTrue(np.array_equal(bag_after.img[orig_solid], bag_before.img[orig_solid]))
+        true_photo = _shown(bag_before.img, photo)
+        self.assertTrue(np.array_equal(bag_after.img[true_photo], bag_before.img[true_photo]))
+        self._check_stack(photo, before, done)
         # 2. Occluded-seam interior strip has zero transparent crack pixels.
         seam_strip = bag_after.img[60:130, 90:130, 3]
         self.assertEqual(int((seam_strip < 255).sum()), 0)
@@ -717,12 +763,93 @@ class CompletePartsTest(unittest.TestCase):
             done, _ = _quiet(lambda: cg.complete_parts(before))
         was, now = before[1].img, done[1].img
         self.assertTrue(done[1].ai_filled, done[1].why)
-        solid = was[..., 3] == 255
+        solid = _shown(was, photo)
         self.assertTrue(np.array_equal(now[solid], was[solid]))
+        self._check_stack(photo, before, done)
         self.assertEqual(int((now[56:150, 112:145, 3] < 255).sum()), 0)
         self.assertEqual(int(((now[..., 3] > 0) & (now[..., :3].min(axis=-1) > 200)).sum()), 0)
         # Ground that the photo shows stays seen: nothing is made above or below the bag beside the scarf.
         self.assertEqual(int((now[:46, 130:, 3] > 0).sum() + (now[194:, 130:, 3] > 0).sum()), 0)
+
+    def test_one_front_over_two_pieces_keeps_the_photo_and_hides_no_part_between(self):
+        sh, sw = 220, 300
+        rng = np.random.default_rng(4)
+        flat = lambda rgb: np.clip(np.asarray(rgb)[None, None, :] + rng.normal(0, 4, (sh, sw, 3)), 0, 255).astype(np.float32)
+        box = lambda y0, y1, x0, x1: cv2.GaussianBlur(np.pad(np.ones((y1 - y0, x1 - x0), np.float32), ((y0, sh - y1), (x0, sw - x1))), (5, 5), 1.1)
+        scarf, near, far = box(30, 150, 90, 190), box(70, 200, 130, 250), box(20, 180, 30, 160)
+        rgb = flat((120, 170, 130))
+        for color, mask in (((60, 80, 150), far), ((50, 48, 46), near), ((200, 40, 40), scarf)):
+            rgb = flat(color) * mask[..., None] + rgb * (1 - mask[..., None])
+        photo = np.dstack([np.clip(np.rint(rgb), 0, 255).astype(np.uint8), np.full((sh, sw), 255, np.uint8)])
+
+        def paint(sheet, mark):
+            left = np.arange(sheet.shape[1])[None, :] < sheet.shape[1] // 2
+            sheet[mark & left], sheet[mark & ~left] = (50, 48, 46), (60, 80, 150)
+
+        desk = FakeCompleteDesk({'scarf': [scarf], 'bag': [near], 'case': [far]}, complete_handler=_sheet_reply(paint))
+        with mock.patch.object(link, 'desk', desk):
+            before, _ = _quiet(lambda: cg.parts(photo, ['scarf', 'bag', 'case', 'the rest'], fill='none'))
+            done, _ = _quiet(lambda: cg.complete_parts(before))
+        self.assertEqual([one.ai_filled for one in done], [False, True, True, False])
+        self._check_stack(photo, before, done)
+        self.assertIn('scarf with its seam', [one['name'] for one in done.doc._groups])
+        # The scarf and its seam away: the bag is whole above the case, and no seam of the scarf is left on it.
+        bag = done[1].img
+        self.assertEqual(int((bag[80:190, 140:240, 3] < 255).sum()), 0)
+        self.assertLess(int(bag[80:190, 140:240, 0].max()), 110)
+        alone = _stack([done[1].img, done[2].img], (sh, sw))
+        self.assertTrue(np.array_equal(alone[80:190, 140:240], bag[80:190, 140:240]))
+
+    def test_layers_that_no_longer_give_the_photo_are_told(self):
+        img, _, _, back_box, front_bar = self._scene_with_occluded_box()
+        desk = FakeCompleteDesk({'red bar': [cv2.GaussianBlur(front_bar, (7, 7), 1.5)], 'blue box': [back_box]}, complete_handler=_sheet_reply(lambda sheet, mark: sheet.__setitem__(mark, (45, 80, 175))))
+        with mock.patch.object(link, 'desk', desk), mock.patch.object(cp, 'keep_photo_at_seams', lambda *_: None):
+            before, _ = _quiet(lambda: cg.parts(img, ['red bar', 'blue box', 'the rest']))
+            done, _ = _quiet(lambda: cg.complete_parts(before))
+        self.assertTrue(before._recon_ok)
+        self.assertTrue(done[1].ai_filled)
+        self.assertFalse(done.ok)
+        self.assertIn('differ from the photo', done.why)
+
+    def test_white_tag_shut_in_by_the_made_side_stays_and_an_opening_does_not(self):
+        ch, cw = 180, 220
+        part = np.zeros((ch, cw, 4), np.uint8)
+        part[30:150, 110:190] = (30, 42, 70, 255)
+        hidden = np.zeros((ch, cw), bool)
+        hidden[30:150, 30:110] = True
+        sheet = np.full((420, 420, 3), cp.BG_RGB, np.uint8)
+        made = sheet[100:100 + ch, 100:100 + cw]
+        made[30:150, 30:190] = (30, 42, 70)
+        made[75:105, 45:65] = 248
+        made[75:105, 78:98] = cp.BG_RGB + 3
+        res = cp.complete_piece_from_sheet({
+            'part_idx': 0, 'name': 'navy bag', 'crop_box': (0, 0, cw, ch), 'cell_box': (80, 80, 340, 340), 'placed_box': (100, 100, 100 + cw, 100 + ch),
+            'sheet_scale': 1.0, 'crop_rgba': part, 'crop_occ': hidden, 'clean_mark': hidden.copy(),
+        }, sheet, sheet_size=(420, 420))
+        self.assertTrue(res['accepted'], res['reasons'])
+        alpha = res['out_rgba'][..., 3]
+        self.assertEqual(int((alpha[75:105, 45:65] < 255).sum()), 0)
+        self.assertEqual(int((alpha[78:102, 81:95] > 0).sum()), 0)
+
+    def test_ground_of_the_same_dark_color_beside_a_corner_is_not_taken(self):
+        solid, covered = np.zeros((200, 240), bool), np.zeros((200, 240), bool)
+        solid[60:160, 100:180] = True
+        covered[20:160, 20:95] = True
+        rgb = np.full((200, 240, 3), 60, np.uint8)
+        rgb[solid], rgb[covered] = 40, (200, 30, 30)
+        may = cp._fillable(solid, covered, rgb)
+        self.assertEqual(int((may & ~covered)[:58].sum()), 0)
+        self.assertTrue(may[62:158, 95:100].all())
+
+    def test_parts_without_a_photo_are_judged_by_their_own_stack(self):
+        img, _, _, back_box, front_bar = self._scene_with_occluded_box()
+        desk = FakeCompleteDesk({'red bar': [front_bar], 'blue box': [back_box]}, complete_handler=_sheet_reply(lambda sheet, mark: sheet.__setitem__(mark, (45, 80, 175))))
+        with mock.patch.object(link, 'desk', desk):
+            before, _ = _quiet(lambda: cg.parts(img, ['red bar', 'blue box', 'the rest']))
+            before._photo = None
+            done, _ = _quiet(lambda: cg.complete_parts(before))
+        self.assertTrue(done[1].ai_filled, done[1].why)
+        self._check_stack(img, before, done)
 
 
 if __name__ == '__main__':

@@ -124,6 +124,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { cutte
     const asker = climb ?? (relay ? relayAsker(relay, mostUsd, desk, 'medium', purse) : askerFor(way, mostUsd, desk, signIn, 'medium', purse));
     let ran: Omit<LadderRan, 'ladder'>, two: TwoTries | null = null;
     void loadWriters().catch(() => undefined);
+    let isCapTold = false;
     const pictureRoad = hands.pictureRoad
       ? await hands.pictureRoad({
         folder: join(out, HIDDEN, 'pictures'),
@@ -134,6 +135,11 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { cutte
         remainingUsd: () => Math.max(0, Math.min(purse.leftUsd, mostUsd - asker.usd() - pictureState.spentUsd - pictureState.heldUsd)),
         isAgyRequested: isAgy,
         agree: terminalPictureConsent(asked, terminal, told),
+        onCapStop: () => {
+          if (isComplete || isCapTold) return;
+          isCapTold = true;
+          told.say(`Hidden areas were not completed: this wish may cost at most ${moneyText(mostUsd)} in all, and up to ${moneyText(MAX_PICTURE_BOUND_USD)} of it has to be free for each made picture. To allow it, run it again with --complete${terminal ? '' : ', --yes'} and --most DOLLARS, up to ${COMPLETE_MOST_USD.toFixed(2)}.`);
+        },
       })
       : undefined;
     try {

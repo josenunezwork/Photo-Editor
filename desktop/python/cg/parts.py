@@ -51,6 +51,7 @@ class Part:
     guessed: np.ndarray = field(repr=False)
     note: str = ''
     ai_filled: bool = False
+    seam: np.ndarray | None = field(default=None, repr=False)
     _is_rest: bool = field(default=False, repr=False)
     _occluded: np.ndarray | None = field(default=None, repr=False)
     _covered: np.ndarray | None = field(default=None, repr=False)
@@ -117,7 +118,7 @@ class _SheetItem:
 class Parts(list):
     """Parts of a photo from front to back, with .ok, .why, .left, .doc, .sheet and .save()."""
 
-    def __init__(self, items, size, ok, why, left, photo=None, _recon_ok=None, _recon_reasons=(), _recon_notes=()):
+    def __init__(self, items, size, ok, why, left, photo=None, _recon_ok=None, _recon_reasons=(), _recon_notes=(), _flat_cleaned=None):
         super().__init__(items)
         self._size = size
         self.ok = ok
@@ -127,16 +128,18 @@ class Parts(list):
         self._recon_ok = _recon_ok
         self._recon_reasons = list(_recon_reasons)
         self._recon_notes = list(_recon_notes)
+        self._flat_cleaned = _flat_cleaned
         self._sheet_cache = None
 
     @property
     def doc(self):
-        """A cg.doc with one named layer per part, ordered back to front so all layers on match the photo."""
+        """A cg.doc with one named layer per part, ordered back to front so all layers on match the photo. A part with a .seam is a group of the two."""
         height, width = self._size
         page = make_doc(width, height)
         for one in reversed(self):
-            if (one.img[..., 3] > 0).any():
-                page.add(one.img, one.name)
+            layers = [page.add(img, name) for img, name in ((one.seam, f'{one.name} seam'), (one.img, one.name)) if img is not None and (img[..., 3] > 0).any()]
+            if len(layers) > 1:
+                page.group(layers, f'{one.name} with its seam')
         return page
 
     @property
@@ -153,7 +156,7 @@ class Parts(list):
         return self._sheet_cache
 
     def save(self, name='parts'):
-        """Write one transparent PNG per part, the layered .psd, and the contact sheet. Returns the saved filenames."""
+        """Write one transparent PNG per part (and one of its .seam, to lay right beneath it), the layered .psd, and the contact sheet. Returns the saved filenames."""
         if not isinstance(name, str) or not re.fullmatch(r'[^/\\\0.][^/\\\0]{0,140}', name):
             raise WrongCall(f'name must be a plain stem such as "parts", not {name!r}.')
         stem = re.sub(r'\.psd$', '', name, flags=re.I)
@@ -165,14 +168,15 @@ class Parts(list):
         sheet_name = f'{stem}_sheet.png'
         # Reserve the PSD and contact sheet names up front so no part PNG can collide with them.
         written, used = [], {psd_name.casefold(), sheet_name.casefold()}
-        for one in self:
-            base = _slug(one.name)
+        pictures = [(name, img) for one in self for name, img in ((one.name, one.img), (f'{one.name} seam', one.seam)) if img is not None]
+        for own, img in pictures:
+            base = _slug(own)
             fname, n = f'{base}.png', 1
             while fname.casefold() in used:
                 n += 1
                 fname = f'{base}_{n}.png'
             used.add(fname.casefold())
-            written.append(save(one.img, fname))
+            written.append(save(img, fname))
         written.append(self.doc.save(psd_name))
         written.append(save(self.sheet, sheet_name))
         return written
@@ -338,4 +342,4 @@ def parts(img, names, each=False, fill='small'):
     overall_why = ' '.join(reasons + recon_notes).strip()
     if overall_why:
         print(f'cg.parts: {overall_why}')
-    return Parts(built, size, overall_ok, overall_why, left, photo=img, _recon_ok=recon_ok, _recon_reasons=recon_reasons, _recon_notes=recon_notes)
+    return Parts(built, size, overall_ok, overall_why, left, photo=img, _recon_ok=recon_ok, _recon_reasons=recon_reasons, _recon_notes=recon_notes, _flat_cleaned=flat_cleaned)

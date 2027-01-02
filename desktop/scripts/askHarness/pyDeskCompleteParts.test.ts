@@ -22,6 +22,8 @@ import {
   type CompletePartsPlan,
   type PictureRoad,
 } from './pyDeskCompleteParts';
+import { lettersInBox } from './pyDeskLetters';
+import { moreTools } from './pyDeskToolsMore';
 
 const on = new AbortController().signal;
 const FAKE_GOOGLE_KEY = 'AIzaSyTestPartsFillKey00000000000000000';
@@ -722,6 +724,12 @@ describe('completePartsTool consent, price/hold, shared purse, cap, state, perso
       ).catch(() => undefined);
       expect(two.said[0]).not.toContain('Google (Gemini)');
       expect(await roadOpts2!.agree(buildCompletePartsPlan(['box'], false, {}))).toBe(false);
+      // The ceiling stops a picture: the person hears it once, with the word that allows one, and nothing is sent.
+      const paint = vi.fn<NonNullable<PictureRoad['paint']>>(() => Promise.resolve(painted(64, 64, 0.04)));
+      const capped = completePartsTool({ paint, agreed: { pictures: 1, usd: roadOpts2!.capUsd }, purse: roadOpts2!.purse, state: roadOpts2!.state, agree: roadOpts2!.agree, onCapStop: roadOpts2!.onCapStop });
+      for (const attempt of [1, 2]) expect((await capped(callArgs({ attempt }), [{ width: 64, height: 64 }])!.make([picture()], on)).value).toMatchObject({ agreed: false });
+      expect(paint).not.toHaveBeenCalled();
+      expect(two.said.filter((line) => line.startsWith('Hidden areas were not completed') && line.includes('--complete'))).toHaveLength(1);
     } finally {
       await rm(two.here, { recursive: true, force: true });
     }
@@ -761,13 +769,14 @@ describe('completePartsTool consent, price/hold, shared purse, cap, state, perso
       return Promise.resolve({ patch: { width: ask.part.width, height: ask.part.height, data: out }, placed: 'unknown', shift: 0, usd: 0.06, isNew: true });
     });
     const no = (): Promise<never> => Promise.reject(new Error('not used'));
+    const letters = lettersInBox();
     const makeTools = (road?: PictureRoad) => ({
       name: 'partsfill-e2e',
       find: (photo: Pixels, { words }: { readonly words: string | null }) => {
         const { height, width } = photo;
         const make = (x0: number, y0: number, x1: number, y1: number) => {
           const m = new Uint8Array(width * height);
-          for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) m[y * width + x] = 255;
+          for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) m[y * width + x] = x === x1 - 1 || y === y0 ? 110 : 255;
           return { value: { things: [{ box: [x0, y0, x1, y1], color: 'blue', sure: true, why: '', partOf: null }] }, masks: [m] };
         };
         if (words === 'red bar') return Promise.resolve(make(35, 25, 115, 160));
@@ -776,6 +785,7 @@ describe('completePartsTool consent, price/hold, shared purse, cap, state, perso
       },
       cutout: no,
       more: {
+        ...moreTools(letters),
         edge: () => ({ args: {}, make: () => Promise.resolve({ value: { by: 'mask', why: '', isPassing: false }, blocks: [] }), sizes: () => [] }),
         complete_parts: completePartsTool(road, road?.state),
       },
@@ -800,12 +810,28 @@ img[..., 3] = 255
 img[40:145, 50:175, :3] = [45, 80, 175]
 img[25:160, 35:115, :3] = [210, 45, 40]
 parts = cg.parts(img, ['red bar', 'blue box', 'the rest'])
-solid = parts[1].img[..., 3] == 255
+solid = (parts[1].img[..., 3] == 255) & (parts[1].img[..., :3] == img[..., :3]).all(-1)
 orig_solid = parts[1].img[solid].copy()
 done = cg.complete_parts(parts)
 assert done[1].ai_filled, done[1].why
 assert 'part made by AI' in done[1].name
 assert np.array_equal(done[1].img[solid], orig_solid)
+done.save('layers')
+from psd_tools import PSDImage
+def drawn(page):
+    return np.array(page.composite(force=True).convert('RGB')).astype(int)
+page = PSDImage.open('layers.psd')
+assert done[0].seam is not None
+assert np.abs(drawn(page) - img[..., :3]).max() <= 2, np.abs(drawn(page) - img[..., :3]).max()
+alone = {one.name: one for one in page.descendants()}
+alone['red bar with its seam'].visible = False
+whole = done[1].img[..., 3] == 255
+assert np.abs(drawn(page) - done[1].img[..., :3])[whole].max() <= 2
+from PIL import Image
+stack = Image.new('RGBA', (W, H))
+for name in ('the_rest', 'blue_box_part_made_by_ai', 'red_bar_seam', 'red_bar'):
+    stack.alpha_composite(Image.open(name + '.png').convert('RGBA'))
+assert np.abs(np.array(stack)[..., :3].astype(int) - img[..., :3]).max() <= 2
 print('E2E_OK', done[1].name, int((done[1].img[40:145, 50:115, 3] == 255).sum()))
 `;
     const desk1 = await openPyDesk({ folder, tools: makeTools(road) });
