@@ -446,8 +446,11 @@ class PartsTest(unittest.TestCase):
         img = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (BLUE, floor_true), (RED, bottle)])
         with mock.patch.object(link, 'desk', FakeDesk({'bottle': [bottle], 'floor': [floor_found]})):
             res, _ = _quiet(lambda: cg.parts(img, ['bottle', 'floor']))
+            res_anyway, _ = _quiet(lambda: cg.parts(img, ['bottle', 'floor'], fill='anyway'))
         self.assertFalse(res[1].ok)
         self.assertIn('hidden, not filled', res[1].why)
+        self.assertFalse(res_anyway[1].ok)
+        self.assertIn('hidden, not filled', res_anyway[1].why)
 
     def test_genuine_background_holes_and_gaps_stay_in_the_rest(self):
         # 1. Enclosed 9px green background hole inside a solid red mug handle stays in "the rest".

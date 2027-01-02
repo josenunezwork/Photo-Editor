@@ -285,6 +285,10 @@ def fill_flat_behind(img, built, alpha_u8, rgb_u8, guessed, entry, c_flat, occlu
     too_large = False
     if fill == 'anyway':
         to_fill = true_hole
+        if hull_only.any():
+            dist = cv2.distanceTransform((~seen).astype(np.uint8), cv2.DIST_L2, 5)
+            part_ok = False
+            whys.append(f'hidden, not filled (up to {int(round(float(dist[hull_only].max())))} px from seen pixels).')
     else:
         dist = cv2.distanceTransform((~seen).astype(np.uint8), cv2.DIST_L2, 5)
         seen_area = int(seen.sum())
