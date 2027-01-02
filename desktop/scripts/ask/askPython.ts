@@ -65,7 +65,7 @@ const withoutMac = (asker: Asker, own: Own & { readonly answers: string[] }): As
 const deskPlaces = (): readonly string[] => [deskEnv(), dirname(dirname(realpathSync(join(deskEnv(), 'bin/python')))), deskCode()];
 const listed = (names: readonly string[]): string => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}` : names.join(''));
 
-export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskTools, here, paidBy, savedWay, signal: stop, terminal, told, wayTrouble, ...hands }: Hands): Promise<Counts> {
+export async function askPython(asked: Extract<Asked, { is: 'python' }>, { cutterAhead, deskTools, here, paidBy, savedWay, signal: stop, terminal, told, wayTrouble, ...hands }: Hands): Promise<Counts> {
   const folders: string[] = [], words: { name: string; text: string }[] = [], own = { answers: [], folders, texts: words, wish: asked.wish }, askerFor: Hands['askerFor'] = (...how) => withoutMac(hands.askerFor(...how), own), relayAsker: Hands['relayAsker'] = (...how) => withoutMac(hands.relayAsker(...how), own);
   const { redo, relay, twice } = asked, way = asked.way ?? savedWay(), isOverCommand = Boolean(asked.ladder) || (!relay && way === 'plan'), signIn = isOverCommand ? await paidBy() : null;
   const ladder = asked.ladder ? ladderOf({ ...asked.ladder, signIn, wish: asked.wish }, relay, { askerFor, relayAsker, wayTrouble }) : null, trouble = lacksDesk() ?? (ladder ? ladder.trouble : relay ? null : wayTrouble(way));
@@ -98,7 +98,9 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
   const placed = texts.filter((_, n) => namesPlace(words[n]!.text)).map(({ name }) => name), notes = withNotes.length ? ` Notes inside ${listed(withNotes)}, such as the place, the date or a name, cannot be taken out and can go along.` : '';
   await agreed(`${counted}. This goes to ${to}: your words, the names of the files${texts.length ? `, what stands in ${listed(texts.map(({ name }) => name))}` : ''}, small pictures and close-ups of ${shown} and of what is made, and what the program reads in the files and reports back. What a photo file notes of the place, the date, names and the camera is taken out before.${notes} Paths of your folders are cut out of what the program reports where they are recognized; one that is written in an unusual way can go along.${namesPlace(asked.wish) ? ' Your words name a folder of this Mac; it goes as you wrote it.' : ''}${placed.length ? ` ${listed(placed)} ${placed.length === 1 ? 'names a folder of this Mac; it goes as it is' : 'name folders of this Mac; they go as they are'} written.` : ''}${isOverCommand ? ` ${addedBy('claude')!}` : ''} ${cost}${twice ? ` ${await twiceNotice()}` : ''}`, asked, terminal, told, !isOverCommand || signIn === 'plan').catch(leave);
 
-  const release = await lockOut(out).catch(leave), late = AbortSignal.timeout(RUN_MS), laidIn = { photos, texts: texts.map(({ path }) => path) }, began = Date.now();
+  const release = await lockOut(out).catch(leave);
+  cutterAhead?.(stop);
+  const late = AbortSignal.timeout(RUN_MS), laidIn = { photos, texts: texts.map(({ path }) => path) }, began = Date.now();
   try {
     // A run that has just ended may have laid something there.
     const was = boundTo(out, from, { isNew: true })?.laid ?? [], folder = beginRecord(out, from, was);

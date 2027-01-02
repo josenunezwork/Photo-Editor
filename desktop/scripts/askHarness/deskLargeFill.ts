@@ -20,7 +20,7 @@ export interface DeskLargeFill {
   /** Throws where it does not run. */
   readonly draw: (view: Parameters<DrawView>[0], signal: AbortSignal) => ReturnType<DrawView>;
 }
-const run = graphicsRun(() => ({ is: 'fill', files: [largeFillAt()] }));
+const { run } = graphicsRun(() => ({ is: 'fill', files: [largeFillAt()] }));
 export const largeFillHere: DeskLargeFill = {
   isHere: () => { const { byteLength, path } = largeFillAt(); try { return statSync(path).size === byteLength; } catch { return false; } },
   draw: async (view, signal) => {

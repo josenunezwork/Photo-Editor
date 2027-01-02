@@ -50,5 +50,24 @@ describe.runIf(canTestBox())('a hidden page', () => {
     expect(await ask(['leaves a helper', 'answers'])).toEqual(['3,2,1', 2]);
     await vi.waitFor(() => { expect(held()).toBe(before); });
   });
+  it('that was opened ahead answers the first question, and no second one is opened', async () => {
+    model.ahead(new AbortController().signal);
+    expect(await ask(['answers', 'answers'])).toEqual(['3,2,1', 1]);
+  });
+  it('that did not open ahead is opened by the first question', async () => {
+    now.pages = ['leaves a helper', 'answers'];
+    model.ahead(new AbortController().signal);
+    await vi.waitFor(() => { expect(now.pages).toEqual(['answers']); });
+    expect(await ask(['answers'])).toEqual(['3,2,1', 2]);
+  });
+  it('that opens ahead ends at Stop though nobody asked yet, and nothing of it is left', async () => {
+    const halt = new AbortController();
+    clock.isRunning = false;
+    now.pages = ['does not open'];
+    model.ahead(halt.signal);
+    await vi.waitFor(() => { expect(now.started).toBe(1); });
+    halt.abort(new Error('Stop was pressed.'));
+    await vi.waitFor(() => { expect(held()).toBe(before); });
+  });
   it('is not asked again where it says no to the model itself', async () => { expect(await ask(['says no', 'answers'])).toEqual(['It is damaged.', 1]); });
 });

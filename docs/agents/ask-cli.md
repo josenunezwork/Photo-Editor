@@ -89,6 +89,8 @@ A front is the set of words that a line is written in. Front 3 is the usual one,
 
 The page [a wish of several steps](../../.claude/skills/creative-gates-python/SKILL.md) tells how to go about it. To go on by hand from a wish that Claude did, run its program, `OUT/.ask/python/program.py`, into the same `OUT`.
 
+The outlines that this Mac cut out for `--say` are kept for the next wish on the same photo, so that it begins sooner: outlines alone, no photo and no words, in `~/.cache/gimpshop/models/cuts`, at most 50 MB. They never leave this Mac, and the folder can be removed at any time.
+
 ## Look through a run
 
 `npm run ask -- review --out FOLDER` opens a page with one photo at a time. On the left is the photo and on the right what was made of it, both showing the same part of the thing at the same size. The photos that are to look at come first, then the good ones, then those that have an answer already. A yellow box with a number marks where a doubt lies, and its sentence stands below under the same number. Where a doubt has no one place the page says so. A dashed box is only about there: the result has another size than the photo. At the top right stands how many are left to answer.

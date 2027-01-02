@@ -11,7 +11,7 @@ import { lacksBox } from './boxPort';
 import { GRAPHICS_OPS, type ModelAt } from './graphicsAsked';
 import { inTurn, type LargeModel } from './largeModels';
 
-export interface GraphicsModel { readonly run: (view: Uint8Array, signal?: AbortSignal) => Promise<Uint8Array<ArrayBuffer>>; readonly close: () => void }
+export interface GraphicsModel { readonly run: (view: Uint8Array, signal?: AbortSignal) => Promise<Uint8Array<ArrayBuffer>>; /** Opens the page in its turn and lets it rest like one that was asked. Where that fails, the first question says so. */ readonly ahead: (signal: AbortSignal) => void; readonly close: () => void }
 
 /** At rest it holds a part of the memory of the graphics chip. */
 const REST_MS = 60_000, END_MS = 3000;
@@ -88,11 +88,12 @@ export function graphicsModel(model: ModelAt): GraphicsModel {
     end: () => { here?.life.abort(); here = null; },
   };
   const open = (): Here => { const life = new AbortController(), mine: Here = { life, page: openGraphics(model, life.signal, () => { if (here === mine) here = null; }) }; return mine; };
+  const restLater = (): void => { clearTimeout(rest); rest = setTimeout(() => { void own.rest(); }, REST_MS); rest.unref(); };
   const ask = async (view: Uint8Array): Promise<Uint8Array<ArrayBuffer>> => {
     clearTimeout(rest);
     const one = await (here ??= open()).page;
     hold(one.child, true);
-    try { return await one.ask(GRAPHICS_OPS.view, view); } finally { hold(one.child, false); rest = setTimeout(() => { void own.rest(); }, REST_MS); rest.unref(); }
+    try { return await one.ask(GRAPHICS_OPS.view, view); } finally { hold(one.child, false); restLater(); }
   };
   return {
     run: (view, signal = NEVER) => inTurn(own, async () => {
@@ -103,16 +104,18 @@ export function graphicsModel(model: ModelAt): GraphicsModel {
         return ask(view);
       }
     }, signal),
+    ahead: (signal) => { void inTurn(own, async () => { const { child } = await (here ??= open()).page; hold(child, false); restLater(); }, signal).catch(() => undefined); },
     close: () => { void own.rest(); },
   };
 }
 
 /** One page for all who ask in a process, also where the folder of the models is another one later. */
-export function graphicsRun(at: () => ModelAt): GraphicsModel['run'] {
+export function graphicsRun(at: () => ModelAt): Pick<GraphicsModel, 'ahead' | 'run'> {
   let running: { readonly path: string; readonly model: GraphicsModel } | null = null;
-  return (view, signal) => {
+  const here = (): GraphicsModel => {
     const model = at(), { path } = model.files.at(-1)!;
     if (running?.path !== path) { running?.model.close(); running = { path, model: graphicsModel(model) }; }
-    return running.model.run(view, signal);
+    return running.model;
   };
+  return { run: async (view, signal) => here().run(view, signal), ahead: (signal) => { try { here().ahead(signal); } catch { /* The first question says what is missing. */ } } };
 }
