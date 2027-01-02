@@ -51,6 +51,13 @@ def _in_cells(img, cover, by):
     return np.log(_means(img, cover == 0, size) / np.maximum(free, 1e-3)[..., None] + 4), free > 0.5
 
 
+def _median(values):
+    n = values.shape[0]
+    ordered = np.sort(values, axis=0)
+    mid = n >> 1
+    return ordered[mid] if n & 1 else (ordered[mid - 1] + ordered[mid]) * np.float32(0.5)
+
+
 def _on_lines(colors, is_free, far, near, turn):
     """What the far ground on both sides of the thing says of the colors on each line; 1 where both sides were seen, a half where one was; how much their light varies there."""
     high, wide = is_free.shape
@@ -72,23 +79,33 @@ def _on_lines(colors, is_free, far, near, turn):
     free = is_free.astype(np.float32)
     share = turned(free)
     rows = np.where(share[..., None] > 0.6, turned(colors * free[..., None]) / np.maximum(share, 1e-6)[..., None], 0)
+    lights = rows.mean(axis=-1)
     is_far, is_near = turned((is_free & far).astype(np.float32)) > 0.6, turned(near.astype(np.float32)) > 0.3
     says, seen, varies = np.zeros_like(rows), np.zeros(share.shape, np.float32), np.zeros(share.shape, np.float32)
-    x, most = np.arange(rows.shape[1], dtype=np.float32)[:, None], max(8, int(0.3 * rows.shape[1]))
-    for y in np.flatnonzero(is_near.any(axis=1)):
-        at = np.flatnonzero(is_near[y])
-        sides = []
-        for first, last in ((max(0, at[0] - most), at[0]), (at[-1] + 1, at[-1] + 1 + most)):
-            some = np.flatnonzero(is_far[y, first:last]) + first
-            if some.size >= 5:
-                mine = rows[y, some]
-                light = mine.mean(axis=-1)
-                sides.append((some.mean(), np.median(mine, axis=0), np.median(np.abs(light - np.median(light))) * 1.5))
-        if len(sides) == 2:
-            (x0, one, rough), (x1, other, rougher) = sides
-            says[y], seen[y], varies[y] = one + (other - one) * np.clip((x - x0) / max(1.0, x1 - x0), 0, 1), 1, max(rough, rougher)
-        elif sides:
-            says[y], seen[y], varies[y] = sides[0][1], 0.5, sides[0][2] + 0.02
+    cols = rows.shape[1]
+    x, most = np.arange(cols, dtype=np.float32)[:, None], max(8, int(0.3 * cols))
+    active = np.flatnonzero(is_near.any(axis=1))
+    if active.size:
+        near_rows = is_near[active]
+        starts = near_rows.argmax(axis=1)
+        ends = cols - 1 - near_rows[:, ::-1].argmax(axis=1)
+        for y, a0, a1 in zip(active.tolist(), starts.tolist(), ends.tolist()):
+            far_row = is_far[y]
+            sides = []
+            for first, last in ((max(0, a0 - most), a0), (a1 + 1, min(cols, a1 + 1 + most))):
+                if last - first < 5:
+                    continue
+                some = np.flatnonzero(far_row[first:last])
+                if some.size >= 5:
+                    idx = some + first
+                    med_light = _median(lights[y, idx])
+                    sides.append((float(idx.mean()), _median(rows[y, idx]), float(_median(np.abs(lights[y, idx] - med_light))) * 1.5))
+            if len(sides) == 2:
+                (x0, one, rough), (x1, other, rougher) = sides
+                says[y] = one + (other - one) * np.clip((x - x0) / max(1.0, x1 - x0), 0, 1)
+                seen[y], varies[y] = 1, max(rough, rougher)
+            elif sides:
+                says[y], seen[y], varies[y] = sides[0][1], 0.5, sides[0][2] + 0.02
     return home(says), home(seen), home(varies)
 
 

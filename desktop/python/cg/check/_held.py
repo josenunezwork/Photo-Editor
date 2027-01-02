@@ -75,12 +75,20 @@ class _Held:
 def _patch(a, b, deep, count, keeps_color):
     """The largest piece of the thing that did not change as all else of the same tone did; None where there is none. A new light or a new color changes each tone in one way, a thing laid on it, or a hole, does not.
     Where the color was to change a pattern may have been asked for, so there only a piece without any of the photo's folds and grain counts."""
-    tones, off = a.sum(axis=2) * TONES // 766, np.zeros(deep.shape, np.int32)
-    for tone in range(TONES):
-        of = deep & (tones == tone)
-        change = (b - a)[of]
-        if len(change):
-            off[of] = np.abs(change - np.median(change, axis=0)).max(axis=1)
+    tones, diff, off = a.sum(axis=2) * TONES // 766, b - a, np.zeros(deep.shape, np.int32)
+    deep_tones, deep_diff = tones[deep], diff[deep]
+    if deep_tones.size:
+        deep_off = np.zeros(deep_tones.size, np.int32)
+        for tone in range(TONES):
+            of = deep_tones == tone
+            change = deep_diff[of]
+            n = len(change)
+            if n:
+                ordered = np.sort(change, axis=0)
+                mid = n >> 1
+                med = ordered[mid] if n & 1 else (ordered[mid - 1] + ordered[mid]) / 2.0
+                deep_off[of] = np.abs(change - med).max(axis=1)
+        off[deep] = deep_off
     odd = deep & (off > PATCH)
     if not keeps_color:
         light, was = b.sum(axis=2), a.sum(axis=2)
@@ -96,8 +104,8 @@ def _patch(a, b, deep, count, keeps_color):
     kernel = np.ones((ROUNDED, ROUNDED), np.uint8)
     pieces = Parts(cv2.morphologyEx(odd.astype(np.uint8), cv2.MORPH_OPEN, kernel) > 0, 4)
     # What was laid on ends at an edge. A shine or a lamp fades out.
-    change, step = (b - a).astype(np.int32), np.zeros(deep.shape, np.int32)
-    step[3:-3, 3:-3] = np.maximum(np.abs(change[3:-3, 6:] - change[3:-3, :-6]).max(axis=2), np.abs(change[6:, 3:-3] - change[:-6, 3:-3]).max(axis=2))
+    step = np.zeros(deep.shape, np.int32)
+    step[3:-3, 3:-3] = np.maximum(np.abs(diff[3:-3, 6:] - diff[3:-3, :-6]).max(axis=2), np.abs(diff[6:, 3:-3] - diff[:-6, 3:-3]).max(axis=2))
     for most in np.argsort(-pieces.pixels)[:MOST_PIECES] if pieces.count else ():
         if pieces.pixels[most] <= count * PATCH_LEAST:
             break
