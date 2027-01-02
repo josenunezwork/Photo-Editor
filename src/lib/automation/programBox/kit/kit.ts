@@ -19,6 +19,7 @@ import { storedPicture } from './finished';
 import { findName, giveResult, quoted, waitable, type KitFolder } from './folder';
 import { blankPicture, checkedPicture as checked, colorText, fill, inkBox, inRange, readColor, resize, type Box, type Picture } from './pictures';
 import { sameTo, stretchMiddle } from './layout';
+import { diffLayerTraits, traitsOfRecord } from './layerTraits';
 import { markOfMade } from './madeHere';
 import { boxIn } from './places';
 import * as records from './records';
@@ -253,9 +254,14 @@ export class Layer {
     this.doc.assertCanWritePixels('resize');
     this.doc.noteColors();
     const by = wanted / was, { bottom, left, right, top } = this.box, shift = { by, x: (left + right) / 2 * (1 - by), y: (top + bottom) / 2 * (1 - by), from: this.doc.file, to: this.doc.file };
-    const all = [this as Layer, ...inOrder(this.inside ?? [])], made = all.map((layer) => records.scaled(this.doc.file, layer.record, shift, layer.name));
+    const all = [this as Layer, ...inOrder(this.inside ?? [])], beforeTraits = all.map((layer) => traitsOfRecord(this.doc.file, layer.record, layer.end)), made = all.map((layer) => records.scaled(this.doc.file, layer.record, shift, layer.name));
     if (all.some(({ kind }) => kind === 'text')) this.doc.forgetTextIndex();
-    all.forEach((layer, index) => { if (layer.kind === 'text' && by > 1.05) this.doc.note(grownSoft(layer.name)); layer.become(made[index]!); });
+    all.forEach((layer, index) => {
+      if (layer.kind === 'text' && by > 1.05) this.doc.note(grownSoft(layer.name));
+      const afterTraits = traitsOfRecord(this.doc.file, made[index]!, layer.end);
+      for (const loss of diffLayerTraits(layer.name, beforeTraits[index]!, afterTraits)) this.doc.note(loss);
+      layer.become(made[index]!);
+    });
     return this;
   }
 
@@ -468,7 +474,7 @@ export class Layer {
   /** Words that became larger, drawn anew in their new size. Where that cannot be, the enlarged picture stays. */
   sharpWords(): this {
     if (this.kind !== 'text' || old.has(this.record)) return this;
-    const drawn = this.drawnAnew(this.record, this.text!);
+    const drawn = this.drawnAnew(this.record, this.text!, undefined, false);
     if ('why' in drawn) return this;
     this.doc.forget(grownSoft(this.name));
     return this.become({ ...records.withPixels(this.doc.file, this.record, drawn.picture, false), flags: this.record.flags }, null);
@@ -494,10 +500,13 @@ export class Layer {
       if (this.saysSame(now.shows, now.record)) return this.become(now.record, null);
     }
     if (isColor && before && records.wordsIn(before.shows) !== this.text) return this.become(now.record, { ...before, shows: now.shows });
-    const words = records.wordsIn(changed), drawn = this.drawnAnew(changed, words, fit);
+    const words = records.wordsIn(changed), drawn = this.drawnAnew(changed, words, fit, true);
     if ('why' in drawn) return this.become(now.record, { shows: now.shows, why: drawn.why, ...(drawn.noRoom ? { noRoom: true } : {}) });
     const [lacking] = drawn.lacking;
     if (lacking) this.doc.note(`“${this.name}”: the font ${lacking.font} has no letters for “${oneLine(lacking.letters.slice(0, 60))}”. They are drawn in another font here, and Photoshop may take yet another.`, lacks);
+    for (const { missing, used } of drawn.stoodIn ?? []) {
+      this.doc.note(`“${this.name}”: the font ${missing} is not on this Mac; ${used} stood in for its picture, and the live text still asks for ${missing}.`, `font of ${String(this.facts.id)} ${missing}`);
+    }
     let record = changed;
     if (drawn.text !== words) ({ record } = records.withWords(record, drawn.text));
     if (drawn.scale < 1) record = records.withLetterSize(record, drawn.scale, this.runsOf(record).map(({ style }) => ({ fontSize: style.fontSize ?? 12, leading: style.autoLeading === false ? style.leading ?? null : null })));
@@ -523,7 +532,7 @@ export class Layer {
     const { paragraphStyle, transform } = this.facts.text ?? {};
     return this.facts.text ? Math.max(...this.runsOf(this.record).map(({ style }) => leadingOf(style, transform?.[3] ?? 1, paragraphStyle?.autoLeading))) : 0;
   }
-  private drawnAnew(record: LayerRecord, now: string, fit?: { inside: Box; lines: number }): ReturnType<typeof wordsDrawnAnew> {
+  private drawnAnew(record: LayerRecord, now: string, fit?: { inside: Box; lines: number }, allowSubstitute = false): ReturnType<typeof wordsDrawnAnew> {
     const shows = old.get(this.record)?.shows ?? this.record, was = this.facts.text ? records.wordsIn(shows) : null, { boxBounds, paragraphStyle, paragraphStyleRuns, shapeType, transform = [1, 0, 0, 1, 0, 0], warp } = this.facts.text!, stored = records.readPixels(this.doc.file, this.record);
     if (was === null || !stored?.data.length) return { why: 'the file holds no picture of its old words' };
     if (this.doc.file.depth !== 8 || this.doc.file.mode !== 3) return { why: 'the colors of the file are not 8-bit RGB' };
@@ -545,7 +554,7 @@ export class Layer {
     };
     const before = styledAs(shows, was), after = styledAs(record, now);
     if (!before || !after) return { why: 'its letters are small capitals, stretched, or of a kind this kit does not read' };
-    return wordsDrawnAnew(this.doc.lettering, stored, { styles, old: before, now: after, align, ...(shapeType === 'box' && boxBounds ? { boxWidth: (boxBounds[2]! - boxBounds[0]!) * by, boxBottom: transform[5]! + boxBounds[3]! * by } : { boxWidth: null }), ...(fit ? { room: fit.inside, mostLines: fit.lines } : {}) });
+    return wordsDrawnAnew(this.doc.lettering, stored, { styles, old: before, now: after, align, allowSubstitute, ...(shapeType === 'box' && boxBounds ? { boxWidth: (boxBounds[2]! - boxBounds[0]!) * by, boxBottom: transform[5]! + boxBounds[3]! * by } : { boxWidth: null }), ...(fit ? { room: fit.inside, mostLines: fit.lines } : {}) });
   }
   /** Of words, a fill or a shape. Words in several colors need `from`: which of them, or 'all'. */
   setColor(color: string, { from, on }: { from?: string; /** Only these words of a text. */ on?: string | readonly string[] } = {}): this {

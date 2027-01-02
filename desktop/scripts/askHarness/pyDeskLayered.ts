@@ -2,6 +2,7 @@
  * What cg.layered, cg.variants and the words of cg.fit and cg.sheet reach in the app: the kit's own `layers(…).set`, `variants` and `words`. Reading
  * a file and finding the layer of each column is done here; whatever sets words runs in the closed box, by the programs below, which never change.
  */
+import { APP_NAME } from '@/lib/brand';
 import { joinPsd, type PsdParts } from '@/lib/automation/programBox/kit/container';
 import { whatCannotBeDrawn } from '@/lib/automation/programBox/kit/draw';
 import { isFrame, PICTURE } from '@/lib/automation/programBox/kit/intoPlace';
@@ -11,8 +12,10 @@ import type { KitFolder } from '@/lib/automation/programBox/kit/folder';
 import type { Doc, Layer } from '@/lib/automation/programBox/kit/kit';
 import { namesIn } from '@/lib/automation/programBox/kit/layerList';
 import { breaksOf, typeset } from '@/lib/automation/programBox/kit/lettering/type';
+import * as records from '@/lib/automation/programBox/kit/records';
 import { checkApart, rowNames } from '@/lib/automation/programBox/kit/rowNames';
 import { contentsOf } from '@/lib/automation/programBox/kit/smartObject';
+import { takeInto } from '@/lib/automation/programBox/kit/takeOut';
 import { chunksOf, partBytes, PART_FILE, photosOfRow } from '@/lib/automation/programBox/kit/variantChunks';
 import { nameColumn, pairsFor } from '@/lib/automation/programBox/kit/variants';
 import { nameKey } from '@/lib/automation/programBox/fileNames';
@@ -25,7 +28,7 @@ import type { Rounds } from './pyDeskRounds';
 import { rowsTool } from './pyDeskRows';
 
 /** Goes into the print of each call: raise it when a function behind these gives something else, or old answers are given out for new ones. */
-const MADE = 3;
+const MADE = 5;
 const MOST_FILE = 480 * 1024 * 1024, MOST_ROWS = 1000, MOST_COLUMNS = 120, MOST_CELL = 5000, MOST_SIZES = 12, MOST_WORDS = 400;
 /** The kit names no more than so many files in one of its sentences, so one program makes no more of them. */
 const MOST_A_PROGRAM = 30;
@@ -63,11 +66,11 @@ async function docOf(bytes: Uint8Array<ArrayBuffer>): Promise<Doc> {
 /** What of the file the app cannot draw, in words. */
 const undrawnIn = (doc: Doc): readonly string[] => (doc.file.depth === 8 && doc.file.mode === 3 ? whatCannotBeDrawn(doc.drawables()) : ['its colors are not 8-bit RGB']);
 /** The fifth byte of resource 1057 says whether the finished picture in a file shows its layers. The kit sets it so where it could not draw them anew. */
-const isMarkedOld = ({ resources }: PsdParts): boolean => resources.some(({ data, id }) => id === 1057 && data.length > 4 && data[4] === 0);
+export const isMarkedOld = ({ resources }: PsdParts): boolean => resources.some(({ data, id }) => id === 1057 && data.length > 4 && data[4] === 0);
 /** What the kit tells of such a file, with the reason in it. */
 const IS_OLD = /^The finished picture inside the file is the old one, because ([^]*?)\.(?: Previews show it|$)/u;
-/** Programs that cannot read layers show that picture, whatever its mark says: an old price, an old name. So a white page takes its place, as in a file that Photoshop saves without one. */
-function withoutOldPicture(file: PsdParts): Uint8Array {
+/** Programs that cannot read layers show that picture, whatever its mark says: an old price, an old name. So a white page takes its place, always marked as undrawn (resource 1057 hasRealMergedData = false) and without a stale thumbnail (1036), as in a file that Photoshop saves without one. */
+export function withoutOldPicture(file: PsdParts): Uint8Array {
   const { channels, depth, height, version, width } = file, across = Math.ceil(width * depth / 8), wide = version === 2 ? 4 : 2, runs = Math.ceil(across / 128), rows = channels * height, picture = new Uint8Array(2 + rows * (wide + runs * 2)), view = new DataView(picture.buffer);
   view.setUint16(0, 1);
   for (let row = 0; row < rows; row += 1) {
@@ -75,7 +78,15 @@ function withoutOldPicture(file: PsdParts): Uint8Array {
     // Each run is its length and the byte that it repeats; one alone is written as it is.
     for (let run = 0; run < runs; run += 1) { const at = 2 + rows * wide + (row * runs + run) * 2, many = Math.min(128, across - run * 128); picture[at] = many === 1 ? 0 : 257 - many; picture[at + 1] = 255; }
   }
-  return joinPsd({ ...file, picture });
+  const has1057 = file.resources.some(({ data, id }) => id === 1057 && data.length > 4);
+  const mark = has1057 ? [] : records.makeParts(file, { imageResources: { versionInfo: { hasRealMergedData: false, writerName: APP_NAME, readerName: 'Adobe Photoshop', fileVersion: 1 } } }).resources.filter(({ id }) => id === 1057);
+  const resources = [
+    ...file.resources
+      .filter(({ id }) => id !== 1036)
+      .map((res) => (res.id === 1057 && res.data.length > 4 ? { ...res, data: Uint8Array.from(res.data, (v, i) => (i === 4 ? 0 : v)) } : res)),
+    ...mark,
+  ];
+  return joinPsd({ ...file, resources, picture });
 }
 const placeOf = ({ bottom, left, right, top }: Layer): readonly number[] => [left, top, right, bottom];
 /** A photo that stands there free, without a ground, is no frame that another photo can fill. */
@@ -109,6 +120,32 @@ function listed(doc: Doc): Readonly<Record<string, unknown>> {
 }
 const listTool: NamedTool = ({ bytes }, [strip, ...more]) => (!isBytes(bytes, strip) || more.length ? null : {
   args: { made: MADE, bytes }, make: async ([one]) => { const doc = await docOf(bytesIn(one!, bytes)); return { value: { ...listed(doc), notes: doc.noted }, blocks: [] }; }, sizes: () => [],
+});
+
+const takeTool: NamedTool = ({ at, bytes }, [strip, ...more]) => (!isBytes(bytes, strip) || more.length || !isWhole(at, 0, 100_000) ? null : {
+  args: { made: MADE, bytes, at },
+  make: async ([one]) => {
+    const source = await docOf(bytesIn(one!, bytes)), layer = source.all()[at];
+    if (!layer) throw new ToldFailure('There is no such layer in this file.');
+    let { bottom, left, right, top } = layer;
+    if (right <= left || bottom <= top) {
+      if (layer.kind === 'fill') { left = 0; top = 0; right = source.width; bottom = source.height; }
+      else throw new ToldFailure(`“${layer.name}” is empty: there is nothing to take.`);
+    }
+    const width = right - left, height = bottom - top;
+    if (width > 30_000 || height > 30_000) throw new ToldFailure(`“${layer.name}” is larger than 30,000 pixels.`);
+    const folder: KitFolder = { names: [], open: null, results: [], print: () => undefined, letters: () => null, read: () => Promise.resolve(null), readLayer: () => Promise.reject(new Error('No picture is open.')) };
+    const partDoc = (makeCommands(folder).names.newFile as (size: { readonly width: number; readonly height: number }) => Doc)({ width, height });
+    const { notes: takenNotes } = takeInto(layer, partDoc, { shiftToOrigin: true });
+    for (const note of takenNotes) partDoc.note(note);
+    const { notes: saveNotes } = partDoc.saveCopy('part.psd'), saved = folder.results[0]!.bytes;
+    const parsed = await docOf(ownOf(saved)), facts = listed(parsed);
+    const why = saveNotes.map((note) => IS_OLD.exec(note)?.[1]).find(Boolean);
+    const made = facts.undrawn === null ? saved : withoutOldPicture(parsed.file);
+    const notes = [...new Set([...takenNotes, ...saveNotes.filter((note) => !IS_OLD.test(note) && !note.startsWith('Previews show it until'))])];
+    return { value: { ...facts, undrawn: facts.undrawn === null ? null : why ?? facts.undrawn, bytes: made.length, notes }, blocks: [made] };
+  },
+  sizes: ({ bytes: size }) => (isWhole(size, 1, MOST_FILE) ? [size] : []),
 });
 
 /** One sentence each, without what stands for the words of the kit's own report. */
@@ -281,4 +318,4 @@ const setTool = (boxes: DeskBoxes): NamedTool => ({ bold, color, font, height, l
   };
 };
 
-export const layeredTools = (boxes: DeskBoxes, { of }: Rounds): Readonly<Record<string, NamedTool>> => ({ layered: listTool, layered_set: of(changeTool(boxes)), rows: rowsTool, pairs: pairsTool, variants: of(variantsTool(boxes)), fit: setTool(boxes) });
+export const layeredTools = (boxes: DeskBoxes, { of }: Rounds): Readonly<Record<string, NamedTool>> => ({ layered: listTool, layered_take: takeTool, layered_set: of(changeTool(boxes)), rows: rowsTool, pairs: pairsTool, variants: of(variantsTool(boxes)), fit: setTool(boxes) });

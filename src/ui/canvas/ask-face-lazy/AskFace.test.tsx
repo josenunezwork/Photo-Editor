@@ -313,6 +313,18 @@ it('shows a new picture that belongs to none of the files, before it is saved', 
   expect([...document.querySelectorAll('[data-ask-sheet-tile]')].map(one => one.getAttribute('aria-label'))).toEqual(['both.png, done', 'a.png, not changed', 'b.png, not changed']);
 });
 
+it('clears the alert from a broken Keep when Undo sends the updated state', async () => {
+  render(<AskFace firstWish="White ground" onClose={vi.fn()} road={road} />);
+  await act(async () => { fireEvent.change(document.querySelector('[data-ask-face-files]')!, { target: { files: [file('a.png'), file('b.png')] } }); await Promise.resolve(); });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+  act(() => { send({ kind: 'started', who: null, files: ['a.png', 'b.png'] }); send({ kind: 'did', lines: ['Done.'], keeps: ['a.png', 'b.png'] }); send({ kind: 'done', how: 'finished' }); });
+  run.keep.mockImplementationOnce(() => { send({ kind: 'did anew', lines: ['“a” has a new version.'], keeps: ['b.png'] }); return Promise.resolve('Not kept: it could not be saved.'); });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save 2 Files' })); await Promise.resolve(); await Promise.resolve(); });
+  expect([screen.getByRole('alert').textContent, screen.getByRole('button', { name: 'Save 1 File' })]).toEqual(['Not kept: it could not be saved.', expect.anything()]);
+  act(() => { send({ kind: 'did anew', lines: ['Undone. One is not kept any more, and can be kept again.'], keeps: ['a.png', 'b.png'] }); });
+  expect([screen.queryByRole('alert'), screen.getByRole('button', { name: 'Save 2 Files' })]).toEqual([null, expect.anything()]);
+});
+
 it('says under an answer that it is sent and what it costs, also where the work began in the panel', async () => {
   let tell: typeof send = () => undefined;
   render(<AskFace begun={{ words: 'Add our number', files: null, run, pays: 'API key · about 2 cents, 20 at most', hears: (to) => { tell = to; } }} firstWish="" onClose={vi.fn()} road={road} />);

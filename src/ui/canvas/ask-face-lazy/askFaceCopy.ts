@@ -3,7 +3,7 @@ import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const ASK_FACE_COPY = {
-  partlyHere: 'This Mac can do only a part of this by itself, so all of it goes to Ask.', name: 'Ask', byHand: 'Edit by Hand', wish: 'What should happen?', ask: 'Ask', close: 'Close', files: 'Files…', someFiles: (count: number) => countNoun(count, 'File'), photo: 'This Photo',
+  partlyHere: 'This Mac can do only a part of this by itself, so all of it goes to Ask.', name: 'Ask', byHand: 'Edit by Hand', wish: 'What should happen?', /** Ask's slogan, in the empty field. */ slogan: 'Your wish is my command', ask: 'Ask', close: 'Close', files: 'Files…', someFiles: (count: number) => countNoun(count, 'File'), photo: 'This Photo',
   /** In one line: the way and its price, then who gets what. */ line: ({ pays, short }: Pick<AskSends, 'pays' | 'short'>) => (pays === undefined ? short(true) : `${pays}. ${short(true)}`), looking: 'Looking at what you have', nobody: 'This needs Claude. Sign in to your Claude plan or add a Claude API key: Preferences, Power, “How Ask runs”. Ask beside the photo works without it.', showSent: 'See What Is Sent', withoutImage: (name: string) => `Leave ${name} out`, older: 'Your Buttons and Programs', pictures: 'Send the small pictures, too',
   back: 'Back', send: 'Send', stop: 'Stop', keep: 'Keep', keepAnyway: 'Keep Anyway', before: 'Before', now: 'Now', still: 'Still wrong? Say what', answer: 'Your answer',
   /** Goes with “Fix This” to the writer. */
@@ -15,7 +15,7 @@ export const ASK_FACE_COPY = {
   /** Empty when nothing was paid. */
   paid: ({ guessUsd, spentUsd }: { readonly spentUsd: number; readonly guessUsd: number }) => [spentUsd > 0 ? `Paid so far: ${moneyText(spentUsd)}.` : '', guessUsd > 0 ? `Perhaps ${moneyText(guessUsd)}${spentUsd > 0 ? ' more' : ''}: no answer said what a picture cost.` : ''].filter(Boolean).join(' '),
   goesAlong: 'These words are sent like the first ones, with small pictures and close views of the result.', goOnGoes: 'Go On sends your words again, with what was made so far and with small pictures and close views of it.', leaveGoes: (to: string) => `When you leave something out, it is sent to ${to} again.`, noGoes: (no: string, { hasPictures, to }: AskRoadRun['stillGoes']) => `${no} goes on without it: your words${hasPictures ? ', with small pictures and close views,' : ''} are sent to ${to} again.`, withWords: 'With these words:', answerGoes: 'Your answer is sent like the first words, with the same pictures.',
-  keepIn: (count: number) => (count === 1 ? 'Keep' : `Keep All ${String(count)}`),
+  /** `isAll`: nothing waits and nothing is left out. */ keepIn: (count: number, isAll: boolean) => (count === 0 || (count === 1 && isAll) ? 'Keep' : isAll ? `Keep All ${String(count)}` : `Keep ${String(count)}`),
   save: (count: number) => (count === 1 ? 'Save 1 File' : `Save ${String(count)} Files`), saved: (count: number) => `${countNoun(count, 'file')} saved in Downloads.`, look: (count: number) => (count === 1 ? 'Please look at this one before you save' : `Please look at these ${String(count)} before you save`),
   more: 'More', notFinished: 'Not finished yet', onTheWay: 'How it looks so far, not finished yet',
   stillChecked: 'Still being checked.', stopCheck: 'Stops the check. What you see stays.',

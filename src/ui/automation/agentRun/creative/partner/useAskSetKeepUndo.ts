@@ -9,6 +9,7 @@ import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartne
 import {
   MAX_DOCUMENT_VERSIONS,
   libraryThumbnailDataUrl,
+  loadProjectStrict,
   mutateProjectTileReferences,
   projectMetadataBytes,
 } from '@/lib/library/libraryDb';
@@ -52,6 +53,7 @@ import { undoAskSetHeldFix, readAskSetHeldRun, recordAskSetHeldFix } from './ask
 import {
   ASK_SET_UNDO_ALL_COPY as UNDO_ALL_COPY,
   askSetKeepAllSnapshot,
+  entryMatchesProjectPhoto,
   isPermanentUndoRefusal,
   readAskSetKeepBatch,
   recordAskSetKeepBatch,
@@ -237,6 +239,26 @@ async function takeOutAdded({ projectCreatedAt: createdAt, projectId }: StoredAs
   out.step?.takenOut?.letGo();
   return out;
 }
+/** Reads the stored project for a batch: never trusts a stale store cache when IndexedDB exists. */
+async function readStoredBatchProject(
+  batch: Pick<StoredAskSetKeepBatch, 'projectId' | 'projectCreatedAt'>,
+): Promise<{ readonly status: 'ok'; readonly project: LibraryProject } | { readonly status: 'gone' } | { readonly status: 'unavailable' }> {
+  if (typeof indexedDB !== 'undefined') {
+    let loaded: LibraryProject | null;
+    try {
+      loaded = await loadProjectStrict(batch.projectId);
+    } catch {
+      return { status: 'unavailable' };
+    }
+    if (loaded === null || loaded.createdAt !== batch.projectCreatedAt) return { status: 'gone' };
+    if (loaded.deletedAt !== undefined) return { status: 'unavailable' };
+    return { status: 'ok', project: loaded };
+  }
+  const cached = useLibraryStore.getState().projects.find(
+    item => item.id === batch.projectId && item.createdAt === batch.projectCreatedAt && item.deletedAt === undefined,
+  );
+  return cached ? { status: 'ok', project: cached } : { status: 'unavailable' };
+}
 /**
  * Undoes a persisted Keep All batch after the live set (or project) was closed and reopened.
  * Uses the exact same project revert path (`planAskSetProjectRevert`) as live Undo; any photo edited since
@@ -255,45 +277,48 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
       live.retire();
     }
   }
-  const project = useLibraryStore.getState().projects.find(
-    item => item.id === batch.projectId && item.createdAt === batch.projectCreatedAt && item.deletedAt === undefined,
-  );
-  if (!project) {
-    removeAskSetKeepBatch(batch.actionId);
-    return null;
-  }
-  // Partition up front so progress matches the button's count and edited-since photos never decode archived thumbnails.
-  const matchingEntries: StoredAskSetKeepEntry[] = [];
-  const alreadyChanged: { readonly entry: StoredAskSetKeepEntry; readonly name: string }[] = [];
-  for (const entry of batch.entries) {
-    const ref = project.documents.find(item => item.id === entry.refId);
-    const name = ref?.title ?? entry.title;
-    if (ref?.source.kind === 'snapshot' && ref.source.tileDocumentId === entry.keptTileDocumentId) {
-      matchingEntries.push(entry);
-    } else {
-      alreadyChanged.push({ entry, name });
-    }
-  }
-  if (matchingEntries.length === 0) {
-    removeAskSetKeepBatch(batch.actionId);
-    if (alreadyChanged.length > 0) {
-      const replyText = UNDO_ALL_COPY.replyUndoneSome(0, alreadyChanged.map(item => ({ name: item.name, reason: 'changed' as const })));
-      tellAskProject(batch, replyText);
-    }
-    return { undone: 0, stopped: false, storageFull: false, leftAlone: alreadyChanged.map(({ name }) => ({ name, reason: 'changed' })) };
-  }
   const controller = new AbortController();
   activeStoredUndoAbort = controller;
-  const stop = () => controller.abort();
-  const total = matchingEntries.length;
-  setStoredUndoAllProgress({ actionId: batch.actionId, done: 0, total, stop });
-  const endHubKeep = useEditorStore.getState().hubOpen ? beginHubKeep() : null;
-  let undoneCount = 0;
-  const undonePhotoIds = new Set<string>();
-  let stoppedByStorage = false;
-  const leftAlone: UndoAllLeftAlone[] = [];
-
+  let endHubKeep: (() => void) | null = null;
   try {
+    const stored = await readStoredBatchProject(batch);
+    if (stored.status !== 'ok') {
+      if (stored.status === 'gone') removeAskSetKeepBatch(batch.actionId);
+      return null;
+    }
+    const { project } = stored;
+    // Partition up front so progress matches the button's count and edited-since photos never decode archived thumbnails.
+    const matchingEntries: StoredAskSetKeepEntry[] = [];
+    const alreadyChanged: { readonly entry: StoredAskSetKeepEntry; readonly name: string }[] = [];
+    for (const entry of batch.entries) {
+      const ref = project.documents.find(item => item.id === entry.refId);
+      const name = ref?.title ?? entry.title;
+      if (entryMatchesProjectPhoto(entry, ref)) {
+        matchingEntries.push(entry);
+      } else {
+        alreadyChanged.push({ entry, name });
+      }
+    }
+    if (matchingEntries.length === 0) {
+      for (const item of alreadyChanged) {
+        removeAskSetKeepBatchEntry(batch.projectId, item.entry.refId, item.entry.keptTileDocumentId, 'changed');
+      }
+      if (alreadyChanged.length > 0) {
+        const replyText = UNDO_ALL_COPY.replyUndoneSome(0, alreadyChanged.map(item => ({ name: item.name, reason: 'changed' as const })));
+        tellAskProject(batch, replyText);
+      }
+      return { undone: 0, stopped: false, storageFull: false, leftAlone: alreadyChanged.map(({ name }) => ({ name, reason: 'changed' })) };
+    }
+    const stop = () => controller.abort();
+    const total = matchingEntries.length;
+    setStoredUndoAllProgress({ actionId: batch.actionId, done: 0, total, stop });
+    endHubKeep = useEditorStore.getState().hubOpen ? beginHubKeep() : null;
+    let undoneCount = 0;
+    const undonePhotoIds = new Set<string>();
+    let stoppedByStorage = false;
+    let stoppedByProject = false;
+    const leftAlone: UndoAllLeftAlone[] = [];
+
     const [revert, projectDocs, thumbSizing] = await Promise.all([
       import('./askSetProjectRevert'),
       loadProjectDocuments(),
@@ -302,30 +327,41 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
     for (let i = 0; i < matchingEntries.length; i += 1) {
       if (controller.signal.aborted) break;
       const entry = matchingEntries[i]!;
-      const freshProject = useLibraryStore.getState().projects.find(
-        item => item.id === batch.projectId && item.createdAt === batch.projectCreatedAt && item.deletedAt === undefined,
-      );
-      if (!freshProject) break;
+      const freshState = await readStoredBatchProject(batch);
+      if (freshState.status !== 'ok') {
+        stoppedByProject = true;
+        break;
+      }
+      const freshProject = freshState.project;
       const freshRef = freshProject.documents.find(item => item.id === entry.refId);
       const name = freshRef?.title ?? entry.title;
       const tabsState = useDocumentTabsStore.getState();
       const editorState = useEditorStore.getState();
       const unsaved = projectUnsavedPhotoIds(freshProject, tabsState.tabs, tabsState.activeTabId, editorState.document, editorState.dirty);
 
-      if (!freshRef || freshRef.source.kind !== 'snapshot' || freshRef.source.tileDocumentId !== entry.keptTileDocumentId) {
+      if (!entryMatchesProjectPhoto(entry, freshRef)) {
         leftAlone.push({ name, reason: 'changed' });
-        removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId);
+        removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId, 'changed');
       } else if (unsaved.has(entry.refId)) {
         leftAlone.push({ name, reason: 'unsaved-open' });
       } else if (entry.kind === 'added') {
         const out = await takeOutAdded(batch, entry).catch(() => null);
-        if (out?.restored) undoneCount += 1;
-        else leftAlone.push({ name, reason: !out ? 'failed' : out.staysNewest ? 'busy' : 'changed' });
-        if (out && !out.staysNewest) removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId);
+        if (out?.restored) {
+          undoneCount += 1;
+          removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId, 'undone');
+        } else if (out?.status === 'deleted') {
+          stoppedByProject = true;
+          break;
+        } else {
+          leftAlone.push({ name, reason: !out ? 'failed' : out.staysNewest ? 'busy' : 'changed' });
+          if (out && !out.staysNewest) {
+            removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId, 'changed');
+          }
+        }
       } else {
         let receipt: NonNullable<AskSetUndoReceipt['projectRestore']> | null = null;
         if (entry.kind === 'version' && entry.archivedVersionId) {
-          const archived = freshRef.versions?.find(version => version.id === entry.archivedVersionId);
+          const archived = freshRef!.versions?.find(version => version.id === entry.archivedVersionId);
           const beforeThumbnail = archived
             ? thumbSizing.pixelsToLibraryThumbnail(
                 (await projectDocs.loadProjectDocumentFittedComposite(archived.tileDocumentId, 192).catch(() => null))?.pixels ?? null,
@@ -342,8 +378,8 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
             beforeImportedSnapshot: entry.beforeImportedSnapshot,
           };
         } else if (
-          (entry.kind === 'handle' && freshRef.originalHandle)
-          || (entry.kind === 'folder' && (entry.folder ?? freshRef.originalFolder))
+          (entry.kind === 'handle' && freshRef!.originalHandle)
+          || (entry.kind === 'folder' && (entry.folder ?? freshRef!.originalFolder))
         ) {
           const linkedBase = {
             projectId: batch.projectId,
@@ -353,9 +389,9 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
             keptStorageBytes: entry.keptStorageBytes,
             keptRevision: entry.keptRevision ?? 1,
             beforeThumbnail: undefined,
-            beforeWidth: entry.beforeWidth ?? freshRef.width,
-            beforeHeight: entry.beforeHeight ?? freshRef.height,
-            beforeLayerCount: entry.beforeLayerCount ?? freshRef.layerCount,
+            beforeWidth: entry.beforeWidth ?? freshRef!.width,
+            beforeHeight: entry.beforeHeight ?? freshRef!.height,
+            beforeLayerCount: entry.beforeLayerCount ?? freshRef!.layerCount,
             beforeRevisionAtAdd: entry.beforeRevisionAtAdd,
             beforeStorageBytes: entry.beforeStorageBytes,
             beforeSourceByteHash: entry.beforeSourceByteHash,
@@ -363,19 +399,19 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
             ...(entry.keepReadFailed ? { keepReadFailed: true as const } : {}),
           };
           receipt = entry.kind === 'handle'
-            ? { kind: 'handle', handle: freshRef.originalHandle!, ...linkedBase }
-            : { kind: 'folder', folder: (entry.folder ?? freshRef.originalFolder)!, ...linkedBase };
+            ? { kind: 'handle', handle: freshRef!.originalHandle!, ...linkedBase }
+            : { kind: 'folder', folder: (entry.folder ?? freshRef!.originalFolder)!, ...linkedBase };
         }
 
         if (!receipt) {
           leftAlone.push({ name, reason: 'changed' });
-          removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId);
+          removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId, 'changed');
         } else {
           const verified = await revert.askSetRevertLinkVerifiedFile(receipt);
           if (controller.signal.aborted) break;
           if (!verified.ok) {
             leftAlone.push({ name, reason: 'changed' });
-            removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId);
+            removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId, 'changed');
           } else {
             let finalReceipt = receipt;
             if (verified.file && receipt.kind !== 'version') {
@@ -394,8 +430,12 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
                     refusal = 'aborted';
                     return null;
                   }
-                  if (fresh.createdAt !== batch.projectCreatedAt || fresh.deletedAt !== undefined) {
-                    refusal = 'project-moved';
+                  if (fresh.deletedAt !== undefined) {
+                    refusal = 'project-deleted';
+                    return null;
+                  }
+                  if (fresh.createdAt !== batch.projectCreatedAt) {
+                    refusal = 'project-replaced';
                     return null;
                   }
                   const plan = revert.planAskSetProjectRevert(fresh, finalReceipt, archivedHeadId, now, MAX_DOCUMENT_VERSIONS);
@@ -404,18 +444,22 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
                 }, 'version-eviction', now),
               );
               if (refusal === 'aborted') break;
+              if (refusal === 'project-deleted') {
+                stoppedByProject = true;
+                break;
+              }
               if (typeof locked === 'string') {
                 leftAlone.push({ name, reason: 'busy' });
               } else if (refusal === null && locked.status === 'changed') {
                 refreshProjectPhotoCache(locked.project);
-                removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId);
+                removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId, 'undone');
                 undoneCount += 1;
                 undonePhotoIds.add(entry.refId);
               } else if (refusal === 'version-slots-full') {
                 leftAlone.push({ name, reason: 'slots-full' });
-              } else if (refusal === 'head-moved' || refusal === 'ref-missing' || refusal === 'version-missing' || refusal === 'project-moved') {
+              } else if (refusal === 'head-moved' || refusal === 'ref-missing' || refusal === 'version-missing' || refusal === 'project-replaced') {
                 leftAlone.push({ name, reason: 'changed' });
-                removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId);
+                removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId, 'changed');
               } else {
                 leftAlone.push({ name, reason: 'failed' });
               }
@@ -435,15 +479,16 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
       await new Promise<void>(resolve => setTimeout(resolve, 0));
     }
 
-    if (!controller.signal.aborted && !stoppedByStorage) {
+    if (!controller.signal.aborted && !stoppedByStorage && !stoppedByProject) {
       for (const item of alreadyChanged) {
         leftAlone.push({ name: item.name, reason: 'changed' });
-        removeAskSetKeepBatchEntry(batch.projectId, item.entry.refId, item.entry.keptTileDocumentId);
+        removeAskSetKeepBatchEntry(batch.projectId, item.entry.refId, item.entry.keptTileDocumentId, 'changed');
       }
     }
     if (undonePhotoIds.size > 0) await followProjectPhotos(batch.projectId, undonePhotoIds);
+    if (stoppedByProject && undoneCount === 0 && leftAlone.length === 0) return null;
     let replyText: string;
-    if (controller.signal.aborted) {
+    if (controller.signal.aborted || stoppedByProject) {
       replyText = UNDO_ALL_COPY.replyUndoAllStopped(undoneCount, total, leftAlone);
     } else if (stoppedByStorage) {
       const latest = readAskSetKeepBatch(batch.actionId);
@@ -455,7 +500,7 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
         : UNDO_ALL_COPY.replyUndoneAll(undoneCount);
     }
     tellAskProject(batch, replyText);
-    return { undone: undoneCount, stopped: controller.signal.aborted, storageFull: stoppedByStorage, leftAlone };
+    return { undone: undoneCount, stopped: controller.signal.aborted || stoppedByProject, storageFull: stoppedByStorage, leftAlone };
   } finally {
     endHubKeep?.();
     if (activeStoredUndoAbort === controller) activeStoredUndoAbort = null;
@@ -1061,6 +1106,10 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
               refusal = 'superseded';
               return null;
             }
+            if (fresh.deletedAt !== undefined) {
+              refusal = 'project-deleted';
+              return null;
+            }
             const plan = revert.planAskSetProjectRevert(fresh, pr, archivedHeadId, now, MAX_DOCUMENT_VERSIONS);
             refusal = plan.refusal;
             if (plan.project) {
@@ -1076,6 +1125,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         } finally { liveUndo?.release(committed); }
         if (refusal === 'version-slots-full') fail('slots-full', COPY.noteUndoNoSlot);
         if (refusal === 'superseded') fail('busy', COPY.noteUndoRefused);
+        if (refusal === 'project-deleted') fail('failed', COPY.noteUndoFailed);
         if (refusal !== null || result.status !== 'changed') fail('changed', COPY.noteUndoRefused);
         const ref = result.project.documents.find(item => item.id === pr.refId);
         if (restoredDocument && ref) recordProjectDocumentCommit(restoredDocument, result.project, ref, 'restore');
@@ -1095,7 +1145,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
       internal.originalProjectPhoto = undefined;
       internal.keptProjectLook = undefined;
       if (priorProjectRestore) {
-        removeAskSetKeepBatchEntry(priorProjectRestore.projectId, priorProjectRestore.refId, priorProjectRestore.keptTileDocumentId);
+        removeAskSetKeepBatchEntry(priorProjectRestore.projectId, priorProjectRestore.refId, priorProjectRestore.keptTileDocumentId, 'undone');
       }
       if (internal.engineController) {
         const task = internal.engineController.getSnapshot();
@@ -1156,7 +1206,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         if (isPermanentUndoRefusal(reason)) {
           internal.keepAllActionId = undefined;
           if (receipt.projectRestore) {
-            removeAskSetKeepBatchEntry(receipt.projectRestore.projectId, receipt.projectRestore.refId, receipt.projectRestore.keptTileDocumentId);
+            removeAskSetKeepBatchEntry(receipt.projectRestore.projectId, receipt.projectRestore.refId, receipt.projectRestore.keptTileDocumentId, 'changed');
           }
         }
         if (error instanceof StorageFullError) actions?.showToast?.(note, 'error', {
@@ -1425,7 +1475,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         } else if (stoppedByStorage) {
           reply(UNDO_ALL_COPY.replyUndoAllStorageFull(undoneCount, remainingInBatch.length, leftAlone));
         } else {
-          if (remainingInBatch.length === 0 && batchActionId) removeAskSetKeepBatch(batchActionId);
+          if (!kept && remainingInBatch.length === 0 && batchActionId) removeAskSetKeepBatch(batchActionId);
           reply(leftAlone.length > 0
             ? UNDO_ALL_COPY.replyUndoneSome(undoneCount, leftAlone)
             : UNDO_ALL_COPY.replyUndoneAll(undoneCount));

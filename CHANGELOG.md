@@ -15,10 +15,17 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Honest browser refusal in Ask (2027-01-01)
-- In the browser, Ask now refuses wishes that need a Mac-only model (clean cut-outs of opaque photos, finding things by name, or taking something away and filling it) or a multi-step road the browser does not have yet before anything is sent or changed, offering any no-model part as one button, **Copy Wish**, **Edit by Hand**, and **Get the Mac App** on Mac browsers (nothing changes in the Mac app).
+- In the browser, Ask now runs every on-device road first and refuses only at the browser-lacking dead ends (clean cut-outs of opaque photos, finding things by name, taking something away that nobody marked, or jobs that need the engine) before anything is downloaded, sent, or changed. Opaque cut-outs keep **Use Simpler Cut-Out** as a second choice on browsers that support WebAssembly, alongside **Get the Mac App** on Mac browsers, **Copy Wish**, **Edit by Hand**, and a one-button standalone no-model part when applicable (nothing changes in the Mac app).
+
+### Keep and Undo on Ask's sheet (2027-01-01)
+- Partial Undo, single-photo Undo, and Undo All in Ask now update the sheet and the card after Keep photo by photo: only photos that Undo actually took back can be kept again, while photos you changed or removed stay as you left them instead of being kept a second time.
+
+### Ask has a motto (2027-01-01)
+- “Your wish is my command” stands in Ask's empty field and above the help of the `ask` command.
 
 ### Layered files in `ask -- python` (2027-01-01)
 - `python` takes the layered files (.psd, .psb) that you give it, alone or in a folder. Your Claude sees the finished picture and a list of the layers before it writes, and two groups of one name can be told apart. Your file is never changed.
+- `kit.take("Pricing")` lifts a live layer or group out of a layered file so you can edit its words with `.set(...)` and lay it into a `cg.doc` with `add(part, at=(x, y), width=...)`, keeping live text, shapes, masks, clipping, blend modes, opacity and effects, and naming anything that had to become pixels.
 
 ### Ask asks less often (2027-01-01)
 - Ask no longer has a program written again only because its looks are used up.
@@ -68,6 +75,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Another font in the same size no longer moves a text up or down: its first line stays on its baseline, so that a title and the price beside it still share a line. Before, its top stayed, and some fonts moved a title of 60 pixels by 6 to 12.
 
 ### Wishes in Python from the command line (`npm run ask -- python`)
+- On the ladder (`--ladder`), Gemini Helium (thinking low, over your Google API key) takes Sonnet’s place between Haiku and Opus. Without a Google key the ladder leaves out the step between and goes from Haiku straight to Opus.
 - A result of 50 megapixels that is new all over is checked and looked at like any other. Before, such a run could stop because checking it took too much memory. Programs for large photos need less memory, too.
 - What you should look at yourself is told on a line of its own, and no longer only in a later sentence of the note.
 - On a Mac, the app's part takes about 3.7 GB of memory at its peak, where it took about 5, when a program makes a layered file of 43 megapixels

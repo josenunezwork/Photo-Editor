@@ -9,7 +9,9 @@
 
 <p align="center">A photo editor with layers, for the browser and the Mac. Free and open source.<br><a href="#run-it">Run it</a> · <a href="./docs/manual/README.md">Manual</a></p>
 
-## One photo, one sentence
+## Your wish is my command
+
+That is Ask. One photo, one sentence:
 
 The walker is gone, and the headline stands where there was room for it. The dog did not change by a single pixel.
 

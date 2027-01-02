@@ -1,6 +1,7 @@
 /** Keeps finished pictures of a set as new versions of their photos: the versions before stay, and the whole Keep is one step of the project's Undo. */
 import { keepsAtOnce, oneAfterAnother } from '@/lib/automation/askSet/sideBySide';
 import type { Pixels } from '@/lib/automation/askSet/types';
+import { loadProjectStrict } from '@/lib/library/libraryDb';
 import { findArchivedHeadVersion } from '@/lib/library/projectHeadRevert';
 import { addedPhotoMark } from '@/lib/library/projectChangeUndo';
 import { matchesProjectPhotoHead, projectPhotoHead } from '@/lib/library/projectPhotoHead';
@@ -20,6 +21,7 @@ import type { StoredAskSetKeepEntry } from '@/ui/automation/agentRun/creative/pa
 import type { AskSetKeptPhoto } from '@/ui/automation/agentRun/creative/partner/askSetKeepStep';
 import { followProjectPhotos } from '@/ui/projects/openPhotoFollowsProject';
 import { projectUnsavedPhotoIds } from '@/ui/projects/projectEditorSession';
+import { isProjectPhotoConflictMessage, PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 
 import { askParts } from './setRunAskParts';
@@ -54,12 +56,27 @@ export function onePhoto(name: string, { data, height, width }: Pixels) {
   return { composite, document, reads: { readLayerPixels: ({ id }: { readonly id: string }) => (id === layer.id ? composite : null), readMaskPixels: () => null } };
 }
 
+/** Confirms against IndexedDB that the project is still live and this photo really moved or left it. */
+async function isPhotoChangedInStored(projectId: string, createdAt: number, sent: LibraryDocumentRef): Promise<boolean> {
+  const at = projectPhotoHead(sent);
+  if (!at) return false;
+  const loaded = await loadProjectStrict(projectId).catch(() => undefined);
+  if (!loaded || loaded.createdAt !== createdAt || loaded.deletedAt !== undefined) return false;
+  const ref = loaded.documents.find((one) => one.id === sent.id);
+  return !ref || !matchesProjectPhotoHead(ref, { tileDocumentId: at.tileDocumentId });
+}
+
 /** What the photos of one Keep share: the list of what is stored, and whose turn it is to enter the project. */
 interface KeepTogether { readonly stored: ProjectSnapshotHashScope; readonly turn: () => Promise<void> }
-async function keepOne(projectId: string, { file, picture, ref: sent }: ToKeep, { stored, turn }: KeepTogether): Promise<{ readonly saved: LibraryDocumentRef; readonly entry: StoredAskSetKeepEntry | null } | string> {
+async function keepOne(projectId: string, projectCreatedAt: number, { file, picture, ref: sent }: ToKeep, { stored, turn }: KeepTogether): Promise<{ readonly saved: LibraryDocumentRef; readonly entry: StoredAskSetKeepEntry | null } | string> {
   if (unsavedIn(projectId).has(sent.id)) return COPY.unsaved;
-  const at = projectPhotoHead(sent), ref = useLibraryStore.getState().projects.find((one) => one.id === projectId)?.documents.find((one) => one.id === sent.id);
-  if (!ref || !at || !matchesProjectPhotoHead(ref, { tileDocumentId: at.tileDocumentId })) return COPY.changed;
+  const project = useLibraryStore.getState().projects.find((one) => one.id === projectId);
+  if (!project || project.createdAt !== projectCreatedAt || project.deletedAt !== undefined) return COPY.failed;
+  const at = projectPhotoHead(sent), ref = project.documents.find((one) => one.id === sent.id);
+  if (!at) return COPY.changed;
+  if (!ref || !matchesProjectPhotoHead(ref, { tileDocumentId: at.tileDocumentId })) {
+    return await isPhotoChangedInStored(projectId, projectCreatedAt, sent) ? COPY.changed : COPY.failed;
+  }
   const { composite, document, reads } = onePhoto(ref.title, await picture());
   const saved = await withProjectPhotoWrite(projectId, ref.id, () => saveProjectEdit(projectId, ref, document, { showToast: () => undefined } as unknown as Parameters<typeof saveProjectEdit>[3], 'editable', {
     expectedHead: projectPhotoHead(ref), bakedAskVisits: Promise.resolve(undefined),
@@ -74,7 +91,10 @@ async function keepOne(projectId: string, { file, picture, ref: sent }: ToKeep, 
 /** Gives the name of the Keep, for Undo All. After each photo its way back is stored, so that a Keep that is cut off can be undone as far as it came. */
 export async function keepSet(projectId: string, all: readonly ToKeep[], words: string, signal: AbortSignal, tell: (one: KeptOne) => void, /** New photos that belong to the same step, put in after the others: each is handed to `add`. `most`: how many there are at the most, with those that were refused above. */ more?: { readonly most: number; readonly put: (add: (ref: LibraryDocumentRef) => void) => Promise<void> }): Promise<string | null> {
   const project = useLibraryStore.getState().projects.find((one) => one.id === projectId);
-  if (!project) return null;
+  if (!project || project.deletedAt !== undefined) {
+    for (const one of all) tell({ tileId: one.tileId, refused: COPY.failed });
+    return null;
+  }
   const { keepStep: { beginAskSetKeepStep }, keepUndo: { tellAskProject, undoStoredAskSetKeepBatch }, keptBatches: { recordAskSetKeepBatch } } = askParts();
   const actionId = createId('ask-set'), finish = beginAskSetKeepStep(projectId, actionId, undoStoredAskSetKeepBatch, words), release = useEditorStore.getState().hubOpen ? beginHubKeep() : null, kept: AskSetKeptPhoto[] = [], of = more?.most ?? all.length;
   const add = (one: AskSetKeptPhoto): void => {
@@ -91,12 +111,17 @@ export async function keepSet(projectId: string, all: readonly ToKeep[], words: 
       const one = all[next]!, { end, turn } = turns();
       next += 1;
       try {
-        const done = await keepOne(projectId, one, { stored, turn });
+        const done = await keepOne(projectId, project.createdAt, one, { stored, turn });
         if (typeof done === 'string') { tell({ tileId: one.tileId, refused: done }); continue; }
         add({ refId: one.ref.id, title: one.ref.title, entry: done.entry });
         tell({ tileId: one.tileId, tile: done.saved.source.kind === 'snapshot' ? done.saved.source.tileDocumentId : '' });
       } catch (error) {
-        tell({ tileId: one.tileId, refused: error instanceof StorageFullError ? error.message : COPY.failed });
+        const refused = error instanceof StorageFullError ? error.message
+          : error instanceof Error && isProjectPhotoConflictMessage(error.message) ? COPY.changed
+          : error instanceof Error && error.message === PROJECT_LINKED_COPY.changed
+            ? (await isPhotoChangedInStored(projectId, project.createdAt, one.ref) ? COPY.changed : COPY.failed)
+          : COPY.failed;
+        tell({ tileId: one.tileId, refused });
         if (error instanceof StorageFullError) isFull = true;
       } finally { end(); }
     } };

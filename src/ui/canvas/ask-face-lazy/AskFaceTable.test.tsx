@@ -7,7 +7,7 @@ import { AskFaceTable } from './AskFaceTable';
 import { surelyKept } from './surelyKept';
 
 afterEach(cleanup);
-const NOTHING: ComponentProps<typeof AskFaceTable> = { names: [], tiles: [], fresh: [], sources: new Map(), doubts: [], left: new Set(), onAnswer: () => undefined, onMend: () => undefined, mendGoes: () => null, onTakeBack: () => undefined, phase: 'say', showsBefore: false, top: 0 };
+const NOTHING: ComponentProps<typeof AskFaceTable> = { names: [], tiles: [], fresh: [], sources: new Map(), doubts: [], left: new Set(), onAnswer: () => undefined, onMend: () => undefined, mendGoes: () => null, onTakeBack: () => undefined, canLeave: () => false, onLeave: () => undefined, isShown: false, phase: 'say', showsBefore: false, top: 0 };
 
 it('reads one photo at a time, the one in doubt before the rest of three hundred, and none that is out of view again', async () => {
   const read: string[] = [], waits: (() => void)[] = [];
@@ -60,6 +60,43 @@ it('brings one doubt after the other forward, each with its three answers, and g
   expect(screen.getByText('Cut off.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Leave Out' }));
   expect(onAnswer).toHaveBeenCalledWith(second, false);
+});
+
+it('a person leaves out or has made again any one photo, with no doubt about it: what it sends stands over the button, and nothing goes without their words', () => {
+  const onLeave = vi.fn(), onMend = vi.fn();
+  const sheet = (left: readonly string[]) => <AskFaceTable {...NOTHING} canLeave={() => true} isShown left={new Set(left)} mendGoes={({ name }) => (name === 'a.jpg' ? 'sends “a.jpg” alone to Claude.' : null)} names={['a.jpg', 'b.jpg', 'c.jpg']} onLeave={onLeave} onMend={onMend} phase="done" tiles={[{ name: 'a.jpg', is: 'made' }, { name: 'b.jpg', is: 'made' }, { name: 'c.jpg', is: 'read' }]} />;
+  const { rerender } = render(sheet([]));
+  // Nothing was made of the third.
+  expect(screen.getAllByRole('button', { name: /^Leave Out/u })).toHaveLength(2);
+  fireEvent.click(screen.getByRole('button', { name: 'Leave Out: b' }));
+  expect(onLeave).toHaveBeenCalledWith('b.jpg');
+  rerender(sheet(['b.jpg']));
+  expect(screen.getAllByRole('button', { name: /^Leave Out/u })).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Fix This One: a' }));
+  const field = screen.getByRole('textbox', { name: 'What is wrong with this one?' }), send = screen.getByRole<HTMLButtonElement>('button', { name: 'Fix It' });
+  expect(send.closest('[data-ask-sends]')?.textContent).toContain('sends “a.jpg” alone to Claude.');
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect([send.disabled, onMend.mock.calls]).toEqual([true, []]);
+  fireEvent.change(field, { target: { value: 'The strap is cut off' } });
+  // The caret moves, not the photos; Escape takes back the field alone.
+  fireEvent.keyDown(field, { key: 'ArrowRight' });
+  fireEvent.click(send);
+  expect(onMend.mock.calls).toEqual([[{ name: 'a.jpg', why: 'The strap is cut off' }]]);
+  fireEvent.keyDown(field, { key: 'Escape' });
+  expect([screen.queryByRole('textbox'), screen.getByRole('button', { name: 'Fix This One' })]).toEqual([null, expect.anything()]);
+});
+
+it('shows the photo that was made again first, and not the next one in doubt', () => {
+  const doubts = [{ name: 'b.jpg', why: 'The shade is cut off.' }], made = ['a.jpg', 'b.jpg'].map(name => ({ name, is: 'made' as const }));
+  const sheet = (phase: 'works' | 'done') => <AskFaceTable {...NOTHING} canLeave={() => true} doubts={phase === 'done' ? doubts : []} isShown={phase === 'done'} mendGoes={() => 'sends it.'} names={['a.jpg', 'b.jpg']} phase={phase} tiles={made} />;
+  const { rerender } = render(sheet('done'));
+  fireEvent.click(screen.getByRole('button', { name: 'All Photos' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Fix This One: a' }));
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Too dark' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Fix It' }));
+  rerender(sheet('works'));
+  rerender(sheet('done'));
+  expect([screen.queryByText('The shade is cut off.'), screen.getByRole('button', { name: 'Fix This One' })]).toEqual([null, expect.anything()]);
 });
 
 it('a doubt that names no photo stands in sight, also while another photo is open, until it is answered', () => {

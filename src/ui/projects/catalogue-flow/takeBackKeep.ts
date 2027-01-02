@@ -20,11 +20,13 @@ interface KeepToTakeBack {
   readonly kept: number;
   /** The photos this very Keep still holds, and why it cannot be taken back just now. */
   readonly stillKept: () => Promise<{ readonly refIds: readonly string[]; readonly wait: string | null }>;
+  /** Called once the stored project confirmed these kept photos are no longer in it and Undo proceeds. */
+  readonly onMissing?: (refIds: readonly string[]) => void;
   readonly undo: (photos: ReadonlyMap<string, LibraryDocumentRef>, signal: AbortSignal, onProgress: (done: number, total: number) => void) => Promise<KeepTakenBack>;
 }
 
 /** Undo of one Keep on the project page, a look's or Ask's: the same checks, progress, Stop and words round its own way back. */
-export async function takeBackKeep({ project, kept, stillKept, undo }: KeepToTakeBack): Promise<ProjectChangeUndo> {
+export async function takeBackKeep({ project, kept, stillKept, onMissing, undo }: KeepToTakeBack): Promise<ProjectChangeUndo> {
   const none = { restored: 0, changedSince: 0, missing: 0 };
   const stored = await loadProjectStrict(project.id);
   if (!stored || stored.createdAt !== project.createdAt) return { status: 'gone', ...none };
@@ -32,12 +34,17 @@ export async function takeBackKeep({ project, kept, stillKept, undo }: KeepToTak
   const { refIds, wait } = await stillKept();
   const documents = new Map(stored.documents.map(ref => [ref.id, ref]));
   const here = new Map(refIds.flatMap(id => { const ref = documents.get(id); return ref ? [[id, ref] as const] : []; }));
-  const missing = refIds.length - here.size;
-  if (!here.size) return { status: 'done', ...none, changedSince: kept - missing, missing, ...(missing ? {} : { said: COPY.alreadyUndone }) };
+  const missingIds = refIds.filter(id => !documents.has(id));
+  const missing = missingIds.length;
+  if (!here.size) {
+    if (missing > 0) onMissing?.(missingIds);
+    return { status: 'done', ...none, changedSince: kept - missing, missing, ...(missing ? {} : { said: COPY.alreadyUndone }) };
+  }
   if (wait) return { status: 'done', ...none, staysNewest: true, said: wait };
   const signal = beginCatalogueKeepAll(project.id, here.size, true);
   if (!signal) return { status: 'done', ...none, staysNewest: true, said: PROJECT_METHODS_COPY.undoOutcome['editor-busy'] };
   try {
+    if (missing > 0) onMissing?.(missingIds);
     const { restored, stopped, changed, refused } = await undo(here, signal, (done, total) => reportCatalogueKeepAll(project.id, done, total));
     const left = changed.length + refused.length;
     // Names first: the status line is short and cuts the end.
