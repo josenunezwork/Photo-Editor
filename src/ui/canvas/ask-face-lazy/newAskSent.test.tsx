@@ -108,6 +108,17 @@ it('says before Ask that Claude looks at the result with the photos once more, a
   await waitFor(() => { expect(sent()).toEqual(['writer']); });
 });
 
+it('names no pictures and nobody who looks at them in the line over Ask once they are left out, and still the cost', async () => {
+  useProgramBoxWindow.setState({ isNew: false });
+  fake.asks = true;
+  render(<AskFaceWindow />);
+  await press('See What Is Sent');
+  expect(document.querySelector('[data-ask-under]')?.textContent).toMatch(/pictures of this photo/u);
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Send the small pictures, too' }));
+  expect(document.querySelector('[data-ask-under]')?.textContent).toMatch(/^Sends your words, the names of the photo and its layers and what was made of them to Claude\. It uses your Claude plan; past its limit it may cost money\./u);
+  beforeAsk();
+});
+
 it('names a chosen list in the line over Ask, for what stands in it goes out', async () => {
   const on = new AbortController().signal, file = (name: string): File => new File(['x'], name);
   expect((await lookAhead({} as never, [file('a.jpg'), file('prices.csv')], on))?.says).toMatch(/^Sends your words, your list.* to Claude\./u);
