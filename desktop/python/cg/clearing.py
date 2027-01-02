@@ -47,7 +47,7 @@ def clear(img, mask, shadow=True):
         # Whatever else shows comes from them, and a patch over them would not be the way.
         best.doubts = [selfcheck.Doubt('rest', f'Parts of it were left out of the mask and still stand at ({", ".join(map(str, box))}): clear the photo once more with the mask .wider, which has them.', box, {})]
     selfcheck.tell('clear', best.doubts, img, best.out)
-    is_whole = not any(doubt.check == 'rest' for doubt in best.doubts)
+    is_whole = not box
     why = ' '.join(one for one in (best.how, *(doubt.why for doubt in best.doubts[:2]), best.hint if is_whole else '', SHOWS if best.doubts and is_whole else '') if one)
     out = made(best.out, not best.doubts, why, 'clear', img, mask >= 0.5)
     out.changed, out.wider = (best.out != img).any(axis=-1), wider

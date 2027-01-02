@@ -1,11 +1,12 @@
 /** Changes to one layer record. Only the part that changes is written anew, by ag-psd in a small file of its own; all else stays the bytes it was. */
 import { parseEngineData, serializeEngineData } from 'ag-psd/dist/engineData';
-import { getLayerMaskImageData, initializeCanvas, writePsdUint8Array, type Layer as PsdLayer, type PixelData, type Psd } from 'ag-psd';
+import { getLayerMaskImageData, getLayerRealMaskImageData, initializeCanvas, writePsdUint8Array, type Layer as PsdLayer, type PixelData, type Psd } from 'ag-psd';
 
 import { readLayerPixels, readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
 import { isReadWhereItLies, joinPsd, LAYER_PARTS, splitPsd, withWholePicture, type Block, type Channel, type LayerRecord, type PsdParts } from './container';
 import { colorText, readColor, resize, type Picture } from './pictures';
+import { rasterizeVectorShape } from './vectorShape';
 
 initializeCanvas(() => { throw new Error('No canvas here.'); }, (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }) as ImageData);
 
@@ -199,16 +200,117 @@ export function pointedAt(record: LayerRecord, from: string, to: string): LayerR
     return { ...block, data };
   }) };
 }
-export function withMask(file: PsdParts, record: LayerRecord, mask: Picture | null): LayerRecord {
+export function withMask(file: PsdParts, record: LayerRecord, mask: Picture | null, options: { readonly defaultColor?: number; readonly flags?: number } = {}): LayerRecord {
   const channels = record.channels.filter(({ id }) => !isMaskChannel(id));
   if (!mask) return { ...record, mask: new Uint8Array(), channels };
-  const made = makeRecord(file, { name: 'x', mask: { ...plainPixels(mask), defaultColor: 0 } });
-  return { ...record, mask: made.mask, channels: [...channels, ...made.channels.filter(({ id }) => isMaskChannel(id))] };
+  const defaultColor = options.defaultColor ?? 0;
+  const made = makeRecord(file, { name: 'x', mask: { ...plainPixels(mask), defaultColor } });
+  const header = made.mask.slice();
+  if (options.flags !== undefined && header.length >= 18) header[17] = options.flags;
+  return { ...record, mask: header, channels: [...channels, ...made.channels.filter(({ id }) => isMaskChannel(id))] };
 }
 export function withMaskOff(record: LayerRecord, isOff: boolean): LayerRecord {
   const mask = record.mask.slice();
   mask[17] = isOff ? mask[17]! | 2 : mask[17]! & ~2;
   return { ...record, mask };
+}
+
+/** Alpha channel of a picture turned into a grayscale mask image (white = opaque, black = clear). */
+function alphaMaskPicture(picture: Picture): Picture {
+  const data = new Uint8ClampedArray(picture.data.length);
+  for (let at = 0; at < data.length; at += 4) {
+    const a = picture.data[at + 3]!;
+    data[at] = data[at + 1] = data[at + 2] = a;
+    data[at + 3] = 255;
+  }
+  return { ...picture, data };
+}
+
+const SCALED_EFFECT_KEYS = ['dropShadow', 'innerShadow', 'outerGlow', 'innerGlow', 'stroke'] as const;
+const SCALED_UNITS = ['size', 'distance', 'soften'] as const;
+const SCALED_MAX: Readonly<Record<(typeof SCALED_UNITS)[number], number>> = { size: 250, distance: 30_000, soften: 16 };
+
+function scaledEffects(effects: NonNullable<PsdLayer['effects']>, by: number): NonNullable<PsdLayer['effects']> {
+  const scaleOne = (effect: Record<string, unknown>): Record<string, unknown> => {
+    const next = { ...effect };
+    for (const field of SCALED_UNITS) {
+      const value = next[field] as { units?: string; value?: number } | undefined;
+      if (value && value.units === 'Pixels' && typeof value.value === 'number') {
+        next[field] = { ...value, value: Math.min(SCALED_MAX[field], Math.round(value.value * by * 100) / 100) };
+      }
+    }
+    return next;
+  };
+  const out: Record<string, unknown> = { ...effects };
+  for (const key of SCALED_EFFECT_KEYS) {
+    const value = out[key];
+    if (Array.isArray(value)) out[key] = value.map((one) => (typeof one === 'object' && one !== null ? scaleOne(one as Record<string, unknown>) : one));
+    else if (typeof value === 'object' && value !== null) out[key] = scaleOne(value as Record<string, unknown>);
+  }
+  return out as NonNullable<PsdLayer['effects']>;
+}
+
+type PsdMask = NonNullable<PsdLayer['mask']>;
+
+function maskObject(meta: PsdMask, picture: Picture | null): PsdMask {
+  const { imageData: _old, ...rest } = meta;
+  if (!picture) return { ...rest, left: 0, top: 0, right: 0, bottom: 0 };
+  return { ...rest, ...plainPixels(picture) };
+}
+
+function withMasks(file: PsdParts, record: LayerRecord, mask?: PsdMask, realMask?: PsdMask): LayerRecord {
+  const channels = record.channels.filter(({ id }) => !isMaskChannel(id));
+  if (!mask && !realMask) return { ...record, mask: new Uint8Array(), channels };
+  const made = makeRecord(file, { name: 'x', ...(mask ? { mask } : {}), ...(realMask ? { realMask } : {}) });
+  return { ...record, mask: made.mask, channels: [...channels, ...made.channels.filter(({ id }) => isMaskChannel(id))] };
+}
+
+/** Re-encodes every mask channel (-2 raster and -3 realMask) when crossing file version or color depth. */
+export function reencodeMasks(fromFile: PsdParts, toFile: PsdParts, sourceRecord: LayerRecord, targetRecord: LayerRecord, isGroup: boolean): LayerRecord {
+  if (sourceRecord.mask.length < 18) return targetRecord;
+  const maskSource = isGroup ? { ...sourceRecord, blocks: sourceRecord.blocks.filter(({ key }) => key !== 'lsct' && key !== 'lsdk') } : sourceRecord;
+  const facts = readFacts(fromFile, [maskSource], true);
+  const toPic = (meta: PsdMask | undefined, pixels: PixelData | undefined): Picture | null => (
+    meta && pixels && pixels.width > 0 && pixels.height > 0
+      ? { width: pixels.width, height: pixels.height, left: meta.left ?? 0, top: meta.top ?? 0, data: to8(pixels) }
+      : null
+  );
+  const nextMask = facts.mask ? maskObject(facts.mask, toPic(facts.mask, getLayerMaskImageData(facts))) : undefined;
+  const nextRealMask = facts.realMask ? maskObject(facts.realMask, toPic(facts.realMask, getLayerRealMaskImageData(facts))) : undefined;
+  if (!nextMask && !nextRealMask) return { ...targetRecord, mask: sourceRecord.mask.slice() };
+  return withMasks(toFile, targetRecord, nextMask, nextRealMask);
+}
+
+/** Adds a rectangular vector mask matching `(0, 0, width, height)` in `file`'s canvas coordinates. */
+export function withRectVectorMask(file: PsdParts, record: LayerRecord, width: number, height: number): LayerRecord {
+  const rx = width / Math.max(1, file.width), ry = height / Math.max(1, file.height);
+  const corner = (x: number, y: number) => ({ linked: false, points: [x, y, x, y, x, y] });
+  const vectorMask = { paths: [{ open: false, fillRule: 'non-zero' as const, operation: 'combine' as const, knots: [corner(0, 0), corner(rx, 0), corner(rx, ry), corner(0, ry)] }] };
+  return withMade(file, record, ['vmsk', 'vsms'], { vectorMask });
+}
+
+/** Scales every mask on a record (both -2 and -3 realMask) by `shift`, preserving flags, defaultColor and metadata. */
+function withScaledMask(file: PsdParts, record: LayerRecord, target: LayerRecord, shift: Shift & { readonly by: number }, isGroup: boolean, sharp?: Picture | null): LayerRecord {
+  if (record.mask.length < 18) return target;
+  // A group record cannot be read by readFacts without its end mark; scale its mask via a minimal non-group copy.
+  const maskSource = isGroup ? { ...record, blocks: record.blocks.filter(({ key }) => key !== 'lsct' && key !== 'lsdk') } : record;
+  const facts = readFacts(file, [maskSource], true);
+  const scaleOne = (meta: PsdMask, rawImg: PixelData | undefined): PsdMask => {
+    const scaledMeta: PsdMask = {
+      ...meta,
+      ...(meta.userMaskFeather !== undefined ? { userMaskFeather: Math.round(meta.userMaskFeather * shift.by * 100) / 100 } : {}),
+      ...(meta.vectorMaskFeather !== undefined ? { vectorMaskFeather: Math.round(meta.vectorMaskFeather * shift.by * 100) / 100 } : {}),
+    };
+    if (meta.fromVectorData && sharp) return maskObject(scaledMeta, alphaMaskPicture(sharp));
+    if (!rawImg || rawImg.width <= 0 || rawImg.height <= 0) return maskObject(scaledMeta, null);
+    const pic: Picture = { width: rawImg.width, height: rawImg.height, left: meta.left ?? 0, top: meta.top ?? 0, data: to8(rawImg) };
+    const resized = resize(pic, { width: Math.max(1, Math.round(pic.width * shift.by)), height: Math.max(1, Math.round(pic.height * shift.by)), fit: 'stretch' });
+    return maskObject(scaledMeta, { ...resized, left: Math.round(pic.left * shift.by + shift.x), top: Math.round(pic.top * shift.by + shift.y) });
+  };
+  const nextMask = facts.mask ? scaleOne(facts.mask, getLayerMaskImageData(facts)) : undefined;
+  const nextRealMask = facts.realMask ? scaleOne(facts.realMask, getLayerRealMaskImageData(facts)) : undefined;
+  if (!nextMask && !nextRealMask) return { ...target, mask: record.mask.slice() };
+  return withMasks(file, target, nextMask, nextRealMask);
 }
 
 // ── Place ──
@@ -251,13 +353,32 @@ export function shifted(record: LayerRecord, shift: Shift, name: string): LayerR
 
 /** Another size, in its own shape: words, paths and smart objects keep what they are, and the stored picture is made anew. */
 export function scaled(file: PsdParts, record: LayerRecord, shift: Shift & { readonly by: number }, name: string): LayerRecord {
-  if (record.mask.length >= 18) throw new Error(`“${name}” has a mask, which would no longer fit. Take it off first with setMask(null), or resize a picture of it: doc.add(resize(layer.draw(), { width }), { name }).`);
-  const picture = readPixels(file, record), { rect } = record;
+  const isGroup = record.blocks.some(({ key }) => key === 'lsct' || key === 'lsdk');
+  const { rect } = record;
   // What Photoshop knows of a drawn rectangle or circle does not grow with it; without it the shape is a plain path.
-  const moved = { ...shifted({ ...record, blocks: record.blocks.filter(({ key }) => key !== 'vogk') }, shift, name), rect };
-  if (!picture?.data.length) return moved;
-  const small = resize(picture, { width: Math.max(1, Math.round(picture.width * shift.by)), height: Math.max(1, Math.round(picture.height * shift.by)), fit: 'stretch' });
-  return { ...withPixels(file, moved, { ...small, left: Math.round(rect.left * shift.by + shift.x), top: Math.round(rect.top * shift.by + shift.y) }, false), flags: record.flags };
+  let moved: LayerRecord = { ...shifted({ ...record, blocks: record.blocks.filter(({ key }) => key !== 'vogk') }, shift, name), rect };
+  if (isGroup) return withScaledMask(file, record, moved, shift, true);
+
+  const hasVector = moved.blocks.some(({ key }) => key === 'vmsk' || key === 'vsms');
+  const hasEffects = moved.blocks.some(({ key }) => EFFECT_BLOCKS.includes(key));
+  const facts = hasVector || (hasEffects && shift.by !== 1) ? readFacts(file, [moved]) : null;
+  if (facts?.effects && shift.by !== 1 && canWriteEffects(file, moved, facts.effects)) {
+    moved = withEffects(file, moved, scaledEffects(facts.effects, shift.by));
+  }
+  const sharp = facts && hasVector ? rasterizeVectorShape(facts) : null;
+  if (sharp) {
+    let next: LayerRecord = { ...withPixels(file, moved, sharp, false), flags: record.flags };
+    if (record.mask.length >= 18) next = withScaledMask(file, record, next, shift, false, sharp);
+    return next;
+  }
+
+  const picture = readPixels(file, record);
+  let next = moved;
+  if (picture?.data.length) {
+    const small = resize(picture, { width: Math.max(1, Math.round(picture.width * shift.by)), height: Math.max(1, Math.round(picture.height * shift.by)), fit: 'stretch' });
+    next = { ...withPixels(file, next, { ...small, left: Math.round(rect.left * shift.by + shift.x), top: Math.round(rect.top * shift.by + shift.y) }, false), flags: record.flags };
+  }
+  return withScaledMask(file, record, next, shift, false);
 }
 
 // ── Words ──

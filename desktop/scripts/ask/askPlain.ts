@@ -91,5 +91,5 @@ export function forModel(words: string, own: Own): string {
   const plain = (text: string): string => withoutPlaces(seen(text, MOST_LINE_SENT), own.folders);
   let said = '', at = 0;
   for (const [from, to] of ownIn(words, own)) { if (to <= at) continue; said += plain(words.slice(at, Math.max(at, from))) + words.slice(Math.max(at, from), to); at = to; }
-  return said + plain(words.slice(at));
+  return withoutKeys(said + plain(words.slice(at)));
 }

@@ -7,10 +7,10 @@ import { existsSync, realpathSync } from 'node:fs';
 import { readdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
-import { TRY_MS } from '../../desktop/scripts/pydesk/deskLimits';
+import { SCREEN_EDGE, TRY_MS } from '../../desktop/scripts/pydesk/deskLimits';
 import type { DeskDoubtRow, DeskFile, DeskMadeBy, DeskStep, DeskTryRow, DeskWishJob } from '../../desktop/scripts/pydesk/deskRows';
 import { noFile, takeSaved } from '../../desktop/scripts/pydesk/forPerson';
-import { climbLadder, type RungAsker } from '../../desktop/scripts/pydesk/ladder';
+import { climbDeskPair, type RungAsker } from '../../desktop/scripts/pydesk/ladder';
 import type { StagePicture, StepAt, TryChecked, TryMade } from '../../desktop/scripts/pydesk/oneGo';
 import { removeLeft, takePlain } from '../../desktop/scripts/pydesk/plainFiles';
 import type { AskModel } from '../../desktop/scripts/pydesk/resultEye';
@@ -18,7 +18,7 @@ import { MOST_WHY, sizeOf, toldTools, type JobPorts, type LastRow } from './prog
 import { modelOf } from './whoAnswers';
 
 /** What a run that broke off left of its steps. Its finished tries stay, and so does what the slow tools gave. */
-const OF_STEPS = /^(?:\d+-(?:haiku|sonnet|opus)|choice-\d+|ladder\.json(?:\.new)?)$/u, TRY = /^try-(\d+)$/u;
+const OF_STEPS = /^(?:\d+-(?:haiku|helium|sonnet|opus)|choice-\d+|ladder\.json(?:\.new)?)$/u, TRY = /^try-(\d+)$/u;
 const TOO_LONG = `It took longer than ${(TRY_MS / 60_000).toString()} minutes`;
 /** The card says before Send who does the work, so this is for the ladder alone. */
 const NO_TOP = 'Claude Opus goes on only where a Claude plan pays.';
@@ -99,18 +99,19 @@ export async function runWishJob({ pays, photos, texts = [], way, wish }: DeskWi
   let pictures = before.includes('views') ? (await readdir(join(home, 'views'))).length : 0, showing: Promise<unknown> = Promise.resolve();
   /** In order. One that cannot be had holds nothing up: the work does not need it. */
   const first = photos[0] === undefined ? null : sizeOf(handed(photos[0]));
-  const onLeft = ({ height, name, path, stage, width }: StagePicture): void => {
-    const file = `views/${(pictures += 1).toString()}-left.jpg`;
+  const copied = async (path: string, file: string): Promise<ReturnType<typeof sizeOf>> => (await takePlain(path, join(home, file)) === null ? sizeOf(join(home, file)) : null);
+  const onLeft = ({ height, large, name, path, stage, width }: StagePicture): void => {
+    const nth = (pictures += 1).toString(), file = `views/${nth}-left.jpg`, isWhole = first?.width === width && first.height === height;
     showing = showing.then(async () => {
-      const size = await takePlain(path, join(home, file)) === null ? sizeOf(join(home, file)) : null;
-      if (size) tell({ is: 'view', of: 'stage', file, width: size.width, height: size.height, stage, name, place: null, scale: null, ...(first?.width === width && first.height === height ? { isWhole: true as const } : {}) });
+      const size = await copied(path, file), larger = `views/${nth}-left-large.jpg`, screen = size && isWhole && large !== undefined ? await copied(large, larger).catch(() => null) : null;
+      if (size) tell({ is: 'view', of: 'stage', file, width: size.width, height: size.height, stage, name, place: null, scale: null, ...(isWhole ? { isWhole: true as const } : {}), ...(screen && Math.max(screen.width, screen.height) <= SCREEN_EDGE ? { large: larger } : {}) });
     }).catch(() => undefined);
   };
 
   const ended = (how: 'done' | 'in doubt' | 'refused', says: string, files: readonly DeskFile[] = [], by = madeBy(), [stages, redos]: readonly [number, number] = [0, 0]): LastRow => ({ is: 'ended', end: how, ...by, files, note: says, stages, redos, answers, usd, seconds: Math.round((performance.now() - from) / 100) / 10 });
-  const ran = await climbLadder({
-    wish, photos: photos.map(handed), ...(texts.length ? { texts: texts.map(handed) } : {}), folder: home, tools: { ...toldTools(tools, tell, () => calls += 1, (tool) => { answered.add(tool); }), close: () => undefined },
-    signal: AbortSignal.any([signal, late]), onStep, onMade, onChecked, onLeft, start: 'sonnet', looker: 'sonnet', writerOf: (model) => askerOf(model === 'opus'), lookerOf: () => askerOf(false),
+  const ran = await climbDeskPair({
+    wish, photos: photos.map(handed), ...(texts.length ? { texts: texts.map(handed) } : {}), folder: home, ...(first ? { largeFor: first } : {}), tools: { ...toldTools(tools, tell, () => calls += 1, (tool) => { answered.add(tool); }), close: () => undefined },
+    signal: AbortSignal.any([signal, late]), onStep, onMade, onChecked, onLeft, writerOf: (model) => askerOf(model === 'opus'), lookerOf: () => askerOf(false),
   }).catch((error: unknown) => { if (!late.aborted || signal.aborted) throw error; return null; });
   // Also those that nobody took: a row that came after the last one would be lost.
   const all = (await Promise.allSettled(laid.values())).flatMap((one) => (one.status === 'fulfilled' && one.value.files.length ? [one.value] : []));

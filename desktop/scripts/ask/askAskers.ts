@@ -6,18 +6,20 @@ import { join } from 'node:path';
 import { NoAnswer, NotSent, type ChainPorts, type ModelAsk, type Pixels } from '@/lib/automation/askChain/types';
 import { asksAtOnce } from '@/lib/automation/askSet/sideBySide';
 import { KEY_ASKS } from '@/lib/automation/askWay/askByKey';
-import { ASK_WAY_COPY, KEY_TROUBLE_COPY, type KeyModel, type KeyTrouble, type wishPrice } from '@/lib/automation/askWay/askWay';
+import { ASK_WAY_COPY, KEY_TROUBLE_COPY, type KeyModel, type wishPrice } from '@/lib/automation/askWay/askWay';
 import { SIGN_IN_COST, SIGN_IN_MAY_HAVE_COST, unlessPlan, type SignIn } from '@/lib/automation/askWay/signIn';
 import { moneyText } from '@/lib/automation/askFace/moneyText';
+import { GEMINI_HELIUM_MODEL } from '@/lib/automation/provider/providerDefaults';
 
 import { askByKey, inPlaces, WishPurse, type KeyContent, type KeyDeps } from '../../../scripts/claudeKey/claudeByKey';
+import { askGoogleByKey, type GoogleTrouble } from '../../../scripts/claudeKey/geminiByKey';
 import { diagnoseClaudeFailureStream } from '../../../scripts/generalImageWorker/claudeCliProtocol';
 import { saveHandImage } from '../../../scripts/hand/io';
 import { askClaude } from '../askHarness/chainPorts';
 import { Purse } from '../askHarness/purse';
-import { KEY_PLACE } from './askKey';
+import { GOOGLE_KEY_PLACES, KEY_PLACE } from './askKey';
 
-export type Trouble = KeyTrouble | 'plan-used-up' | 'not-signed-in' | 'no-command' | 'plan-failed';
+export type Trouble = GoogleTrouble | 'plan-used-up' | 'not-signed-in' | 'no-command' | 'plan-failed';
 export interface Asker {
   readonly ask: ChainPorts['ask'];
   /** Questions at once. */
@@ -36,7 +38,7 @@ const ASK_MS = 240_000, MODELS = { small: 'claude-haiku-5-5', large: 'claude-son
 /** With a key only models with a price are asked. */
 const modelOf = (model: ModelAsk['model']): KeyModel => { if (model === 'lead') throw new NoAnswer('This model is only asked on a Claude plan.'); return MODELS[model]; };
 /** After these nothing more is sent: every other question would end the same way. */
-const LASTING: ReadonlySet<Trouble> = new Set<Trouble>(['plan-used-up', 'not-signed-in', 'no-command', 'no-key', 'key-refused', 'no-credit']);
+const LASTING: ReadonlySet<Trouble> = new Set<Trouble>(['plan-used-up', 'not-signed-in', 'no-command', 'no-key', 'key-refused', 'no-credit', 'safety']);
 
 function kept(send: ChainPorts['ask']): { readonly ask: ChainPorts['ask']; readonly trouble: () => Trouble | null; readonly fail: (why: Trouble) => void } {
   let trouble: Trouble | null = null;
@@ -68,7 +70,7 @@ export function planAsker(desk: string, paidBy: SignIn | null = null, effort: Wr
   let hasAnswered = false, mayHaveCost = false, planUsd = 0;
   const { ask, fail, trouble } = kept(async (one, signal) => {
     const late = AbortSignal.timeout(ASK_MS), model = one.model === 'lead' && paidBy === 'plan' ? STRONGEST : modelOf(one.model);
-    try { const { ms, text, usd } = await sends[one.model](one, AbortSignal.any([signal, late])); hasAnswered = true; planUsd += usd; return { text, ms, usd: 0, by: one.model }; } catch (error) {
+    try { const { ms, text, usd } = await sends[one.model](one, AbortSignal.any([signal, late])); hasAnswered = true; planUsd += usd; return { text, ms, usd: 0, by: one.model, model }; } catch (error) {
       const why = late.aborted ? 'timeout' : planTrouble(error, model);
       if (!COST_NOTHING.has(why)) mayHaveCost = true;
       if (signal.aborted) throw error;
@@ -87,11 +89,10 @@ function planTrouble(error: unknown, model: string): Trouble {
 }
 
 /** The key, with one purse for the writer and for all who look. */
-export function keyAsker(key: string, mostUsd: number, deps: KeyDeps, desk: string, effort: WriterEffort = 'low'): Asker {
-  const purse = new WishPurse(mostUsd);
-  let count = 0, isGuess = false;
+export function keyAsker(key: string, mostUsd: number, deps: KeyDeps, desk: string, effort: WriterEffort = 'low', purse = new WishPurse(mostUsd)): Asker {
+  let count = 0, isGuess = false, ownUsd = 0;
   const jpeg = async ({ data, height, width }: Pixels): Promise<KeyContent> => {
-    const path = join(desk, `${(count += 1).toString()}.jpg`);
+    const path = join(desk, `k-${(count += 1).toString()}.jpg`);
     await saveHandImage(path, width, height, data, { quality: 90 });
     const bytes = readFileSync(path);
     rmSync(path);
@@ -100,14 +101,59 @@ export function keyAsker(key: string, mostUsd: number, deps: KeyDeps, desk: stri
   const { ask, fail, trouble } = kept(async ({ model, page, pictures, words }, signal) => {
     const from = Date.now(), content = inPlaces(words, await Promise.all(pictures.map(jpeg)));
     const got = await askByKey(deps, key, { model: modelOf(model), effort: model === 'large' ? effort : 'low', system: page, content }, purse, signal, ASK_MS);
-    if (got.is === 'answer') return { text: got.text, usd: got.usd, ms: Date.now() - from, by: model };
+    ownUsd += got.usd;
+    if (got.is === 'answer') return { text: got.text, usd: got.usd, ms: Date.now() - from, by: model, model: modelOf(model), ...(got.tokens ? { tokens: got.tokens } : {}) };
     if (got.usd > 0) isGuess = true;
     // Broken off on the way, it may have been paid all the same: whoever keeps the record hears how much.
     if (signal.aborted) throw Object.assign(new DOMException('The question was broken off.', 'AbortError'), { usd: got.usd });
     fail(got.why);
     throw Object.assign(got.why === 'busy' ? new NotSent(KEY_TROUBLE_COPY.busy) : new NoAnswer(KEY_TROUBLE_COPY[got.why]), { usd: got.usd, ...(got.why === 'too-long' ? { isCut: true } : ['failed', 'timeout'].includes(got.why) ? { isPassing: true } : {}) });
   });
-  return { ask, trouble, asks: KEY_ASKS, cost: () => `It cost ${isGuess ? 'at most ' : ''}${moneyText(purse.spentUsd)} on your API key.`, usd: () => purse.spentUsd };
+  return { ask, trouble, asks: KEY_ASKS, cost: () => `It cost ${isGuess ? 'at most ' : ''}${moneyText(ownUsd)} on your API key.`, usd: () => ownUsd };
+}
+
+export const GOOGLE_TROUBLE_COPY: Readonly<Record<GoogleTrouble, string>> = {
+  'no-key': `There is no Google API key. Put it into ${GOOGLE_KEY_PLACES}.`,
+  'not-chosen': 'Google is not chosen for this run, so nothing was sent with your Google API key.',
+  'key-refused': `Google did not accept the key in ${GOOGLE_KEY_PLACES}. Put another one there.`,
+  'no-credit': `The key in ${GOOGLE_KEY_PLACES} has no credit left. Add credit in Google AI Studio.`,
+  busy: 'Google is busy right now. Try again in a minute.',
+  offline: 'Google cannot be reached. Look at your connection, then try again.',
+  safety: 'Google stopped the answer for safety.',
+  timeout: 'No answer came in time.',
+  limit: 'This would have cost more than was said, so it was stopped.',
+  'too-long': 'The answer was too long and was cut off.',
+  cancelled: 'Stopped.',
+  failed: 'Google gave no usable answer.',
+};
+
+/** Gemini Helium over Google's API, sharing the same WishPurse as Haiku on the ladder. */
+export function googleKeyAsker(key: string, mostUsd: number, deps: KeyDeps, desk: string, purse = new WishPurse(mostUsd)): Asker {
+  let count = 0, isGuess = false, ownUsd = 0;
+  const jpeg = async ({ data, height, width }: Pixels): Promise<KeyContent> => {
+    const path = join(desk, `g-${(count += 1).toString()}.jpg`);
+    await saveHandImage(path, width, height, data, { quality: 90 });
+    const bytes = readFileSync(path);
+    rmSync(path);
+    return { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: bytes.toString('base64') } };
+  };
+  const { ask, fail, trouble } = kept(async ({ model, page, pictures, words }, signal) => {
+    const from = Date.now(), content = inPlaces(words, await Promise.all(pictures.map(jpeg)));
+    const got = await askGoogleByKey(deps, key, { model: GEMINI_HELIUM_MODEL, system: page, content }, purse, signal, ASK_MS);
+    ownUsd += got.usd;
+    if (got.is === 'answer') {
+      if (got.isGuess) isGuess = true;
+      return { text: got.text, usd: got.usd, ms: Date.now() - from, by: model, model: GEMINI_HELIUM_MODEL, ...(got.tokens ? { tokens: got.tokens } : {}) };
+    }
+    if (got.usd > 0) isGuess = true;
+    if (signal.aborted) throw Object.assign(new DOMException('The question was broken off.', 'AbortError'), { usd: got.usd });
+    fail(got.why);
+    throw Object.assign(
+      got.why === 'busy' ? new NotSent(GOOGLE_TROUBLE_COPY.busy) : new NoAnswer(GOOGLE_TROUBLE_COPY[got.why]),
+      { usd: got.usd, why: got.why, ...(got.why === 'too-long' ? { isCut: true } : ['failed', 'timeout'].includes(got.why) ? { isPassing: true } : {}) },
+    );
+  });
+  return { ask, trouble, asks: KEY_ASKS, cost: () => `It cost ${isGuess ? 'at most ' : ''}${moneyText(ownUsd)} on your Google API key.`, usd: () => ownUsd };
 }
 
 export const TO_THE_PLAN = 'Or use your Claude plan: add --with plan.';
@@ -121,6 +167,7 @@ export function troubleText(trouble: Trouble, price: ReturnType<typeof wishPrice
     case 'no-key': return `Put your API key into ${KEY_PLACE}: the one in the Mac app never leaves the app. ${TO_THE_PLAN}`;
     case 'key-refused': return `Claude did not accept the key in ${KEY_PLACE}. Put another one there. ${TO_THE_PLAN}`;
     case 'no-credit': return `The key in ${KEY_PLACE} has no credit left. Add credit in the Claude Console. ${TO_THE_PLAN}`;
+    case 'safety': return GOOGLE_TROUBLE_COPY.safety;
     case 'limit': return `${KEY_TROUBLE_COPY.limit} Ask for less at once, then run it again.`;
     case 'plan-failed': case 'failed': case 'timeout': case 'too-long': return `${KEY_TROUBLE_COPY[trouble === 'plan-failed' ? 'failed' : trouble]} Run it again.`;
     default: return KEY_TROUBLE_COPY[trouble];

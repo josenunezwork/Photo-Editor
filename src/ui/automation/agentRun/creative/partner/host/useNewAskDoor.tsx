@@ -16,7 +16,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { publishAskWorkspaceDraft } from '@/lib/shell/askWorkspaceDraft';
 import { openProgramForWish, useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
-import { keepUnsentWords, unsentWordsOfLastTime } from '@/lib/shell/unsentAskWords';
+import { keepTakenWords, keepUnsentWords, unsentWordsOfLastTime } from '@/lib/shell/unsentAskWords';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -25,7 +25,8 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { AskAhead } from '@/ui/canvas/ask-face-lazy/askAhead';
 import type { HomeProject } from '@/ui/canvas/ask-face-lazy/projectFiles';
 import { isExplicitImageEngineRequest, isTakenOutByClick } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
-import { carryAskReference, stageAskReference, takeAskReference, useStagedAskReference, type AskReferenceAttachment } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
+import { pressTime } from '@/ui/automation/agentRun/creative/partner/askPress';
+import { carryAskReference, stageAskReference, takeAskReference, useStagedAskReference, withdrawAskReference, type AskReferenceAttachment } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { hasNamedLayerAskOffer } from '@/ui/automation/agentRun/creative/partner/useAskToolOffer';
 import { readWishHere, type WishHere } from '@/ui/automation/agentRun/creative/partner/wholeWishHere';
 
@@ -37,11 +38,11 @@ import { isOnDeviceFollowUp } from './askTakeBackAction';
 const COPY = {
   busy: 'Ask still has work open. Keep it or close it, then send this.',
   unread: 'These photos could not be read. Your words are still here.',
-  goes: 'Opens under your photo · nothing is sent yet', part: 'This Mac can do only a part of it by itself, so all of it goes to Ask.', looking: 'Looking at what you have', first: 'Look First', firstSays: 'Opens under your photo. Nothing is sent.',
+  goes: 'Opens under your photo · nothing is sent yet', part: 'This Mac can do only a part of it by itself, so all of it goes to Ask.', looking: 'Looking at what you have', notYet: 'Nothing is sent yet.', nowItGoes: 'Return sends it now.', first: 'Look First', firstSays: 'Opens under your photo. Nothing is sent.',
 } as const;
 
 /** Of more photos the bar does three first: then it is opened, and says so before anything is sent. */
-const MOST_AHEAD = 40, LATER_MS = 400;
+const MOST_AHEAD = 40, LATER_MS = 400, READ_MS = 500;
 /** What the box has looked at, and what that was. */
 interface Looked { readonly of: string | Document; readonly ahead: AskAhead | null; /** The image that stood in the box beside the open photo. */ readonly added: AskReferenceAttachment | null }
 const printOf = (photos: readonly LibraryDocumentRef[]): string => JSON.stringify(photos.map(ref => [ref.id, projectPhotoHead(ref), ref.source.kind]));
@@ -88,7 +89,8 @@ export function useNewAskDoor(panel: PanelNow) {
     const [first, ...others] = unsentWordsOfLastTime();
     if (first === undefined) return;
     // Other words may stand in the box by now: then the menu's bar opens with these.
-    const left = publishAskWorkspaceDraft(first) === 'published' ? others[0] : first;
+    const isInBox = publishAskWorkspaceDraft(first) === 'published', left = isInBox ? others[0] : first;
+    keepTakenWords({ ...(isInBox ? { box: first } : {}), ...(left === undefined ? {} : { bar: left }) });
     if (left !== undefined) useProgramBoxWindow.setState({ unsaid: left });
   }, [isSwitchedOn]);
   const wasKept = useRef(false);
@@ -97,6 +99,9 @@ export function useNewAskDoor(panel: PanelNow) {
     const timer = setTimeout(() => { wasKept.current = box.trim() !== ''; keepUnsentWords('box', box); }, box.trim() === '' ? 0 : 250);
     return () => clearTimeout(timer);
   }, [box, isSwitchedOn]);
+  /** These words were to go while the box still looked. */
+  const [early, setEarly] = useState(''), saidSince = useRef(0);
+  useEffect(() => { setEarly(was => (was === box.trim() ? was : '')); }, [box]);
   useEffect(() => {
     if (box.trim() !== '') hadWords.current = true;
     else if (hadWords.current) { hadWords.current = false; useProgramBoxWindow.setState({ wantsEarlier: false }); }
@@ -130,7 +135,7 @@ export function useNewAskDoor(panel: PanelNow) {
   lineIsAsked.current = false;
   // After each drawing: only then does anybody know what stands there.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- setting the same value again ends it
-  useEffect(() => { setGoes(lineIsAsked.current); named.current = lineIsAsked.current && isCurrent ? looked : null; });
+  useEffect(() => { setGoes(lineIsAsked.current); const says = lineIsAsked.current && isCurrent ? looked : null; if (says !== named.current) saidSince.current = Date.now(); named.current = says; });
   useEffect(() => {
     if (!goes) return undefined;
     // An account can be another one by now.
@@ -154,6 +159,8 @@ export function useNewAskDoor(panel: PanelNow) {
     const timer = setTimeout(() => { hasLooked.current = true; void look().catch(() => { if (!stop.signal.aborted) setLooked({ of, added, ahead: null }); }); }, hasLooked.current ? LATER_MS : 0);
     return () => { clearTimeout(timer); stop.abort(); };
   }, [actions, added, isNew, of, visits]);
+  /** Nothing went: the words stay, and their image with them. */
+  const waits = (text: string): undefined => { withdrawAskReference(photo, text); return undefined; };
   const files = async (): Promise<readonly File[] | null> => (await import('@/ui/canvas/ask-face-lazy/projectFiles')).projectFiles(photosOfProject(), home());
 
   /** The image that goes with these words leaves the box. By Look First they were not sent from it, so it is handed over here. */
@@ -170,14 +177,20 @@ export function useNewAskDoor(panel: PanelNow) {
       if (isBarBusy) return null;
       const part = wishHere(text) === 'part' ? `${COPY.part} ` : '';
       if (isNew || !actions || isCurrent && !looked.ahead) return `${part}${COPY.goes}`;
-      return isCurrent && looked.ahead ? <>{part}{looked.ahead.says} <button className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => { open(text, looked.ahead!.files); }} title={COPY.firstSays} type="button">{COPY.first}</button></> : COPY.looking;
+      const isEarly = early !== '' && early === text.trim();
+      return isCurrent && looked.ahead ? <>{part}{looked.ahead.says} {isEarly ? `${COPY.nowItGoes} ` : ''}<button className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => { open(text, looked.ahead!.files); }} title={COPY.firstSays} type="button">{COPY.first}</button></> : isEarly ? `${COPY.looking}. ${COPY.notYet}` : COPY.looking;
     },
-    /** The press. It sends when the box has said who gets what of this very photo or these very photos; else it puts the words into the bar, where its own Ask button sends them. While the bar has work they stay in the box. */
+    /** What the line above says of the added image. */
+    image: (): 'ask' | 'ask-unsaid' => (!isBarBusy && !isNew && actions && added && isCurrent && looked.ahead ? 'ask' : 'ask-unsaid'),
+    /** The press. It sends once the box has said who gets what of this very photo or these very photos; while the box still looks, the words stay in it and nothing goes. What the box cannot say, the bar does, and its own Ask button sends. While the bar has work they stay in the box. */
     take: (text: string, how: 'new' | 'wait') => {
-      if (how === 'wait') { panel.say(COPY.busy); return undefined; }
+      if (how === 'wait') { panel.say(COPY.busy); return waits(text); }
       panel.say(null);
       const said = named.current, now = photo !== null ? useEditorStore.getState().document : printOf(photosOfProject());
+      // A press from before the line stood there, held back until now, has read nothing. Nor has a second tap that was meant for the first one.
+      if (said?.ahead && text.trim() === box.trim() && pressTime() - saidSince.current < (early === text.trim() ? READ_MS : 0)) { setEarly(text.trim()); return waits(text); }
       if (said?.ahead && said.of === now && said.added === added && text.trim() === box.trim() && !useProgramBoxWindow.getState().isNew) { open(text, said.ahead.files, said.ahead.begin(text.trim())); return { code: 'accepted' as const }; }
+      if (goes && !isCurrent && !isNew && actions && text.trim() === box.trim()) { setEarly(text.trim()); return waits(text); }
       if (photo !== null) open(text, null); else {
         const page = pageNow();
         // Gone to another page while they were read: the words stay in the box they were written in.

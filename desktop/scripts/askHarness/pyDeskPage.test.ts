@@ -45,6 +45,7 @@ small = cg.lay(cut, clear, at=(x, y), scale=0.5)
 a, b, c = img, like, new
 # In the helps.
 box, thing, cloth, mug, it = cut.box, cut, new, cut, cg.sticker(cut)
+names = [('the mug', box), 'the rest']
 x0, y0, x1, y1 = box
 picture, corner, made, card = img, (x, y), img, img
 `;

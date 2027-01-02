@@ -16,7 +16,7 @@ npm --silent run ask -- python --in photos/mug.jpg --out out/mug
 npm --silent run ask -- python --guide
 ```
 
-The first writes the photo with a ruler in its own pixels, and says what code measured. Open that picture with your own eyes and read places off its ruler: those on this page are of another photo. From then on `out/mug` knows its photo. The guide has every function of `cg` with how it is called and what it gives; the rest of its help comes with a wrong call. Read it once, write by it, and never from memory. If the command says that a Python has to be set up first, tell the person what it fetches and ask before you run that.
+The first writes the photo with a ruler in its own pixels, and says what code measured. Open that picture with your own eyes and read places off its ruler: those on this page are of another photo. Of a layered file (.psd, .psb) it lists the layers, too, by the names that `cg.layered` takes. From then on `out/mug` knows its photo. The guide has every function of `cg` with how it is called and what it gives; the rest of its help comes with a wrong call. Read it once, write by it, and never from memory. If the command says that a Python has to be set up first, tell the person what it fetches and ask before you run that.
 
 ## 2. Write it in stages, and run it
 

@@ -170,3 +170,22 @@ it('copies a layer into a file of another color profile in the color it shows', 
   const seen = at(adobe.draw(), 5), copy = adobe.one('Thing').copy(plain);
   expect([at(plain.draw(), 5), at(copy.picture(), 5)]).toEqual([seen, seen]);
 });
+
+it('draws changed text with the nearest installed font when its own font is missing, names the stand-in, and keeps the original font in live text', async () => {
+  const stored = word('SALE', '#000000');
+  const missingFontLayer: PsdLayer = {
+    ...stored,
+    text: { ...stored.text!, style: { ...stored.text!.style!, font: { name: 'MissingWinSans' } } },
+  };
+  const { doc } = await opened([missingFontLayer], {
+    letters: (text, how) => (how.font === 'Helvetica' ? blocks(text, how) : null),
+  });
+  const one = doc.one('Word').setText('NEW');
+  expect(one.whyOld).toBeNull();
+  expect(one.text).toBe('NEW');
+  expect(one.fonts).toEqual(['MissingWinSans']);
+  expect(doc.noted.some((n) => n.includes('MissingWinSans') && n.includes('Helvetica'))).toBe(true);
+  const { notes } = doc.saveCopy('fallback.psd');
+  expect(notes.some((n) => n.includes('Helvetica'))).toBe(true);
+  expect(notes.some((n) => n.includes('until Photoshop'))).toBe(false);
+});

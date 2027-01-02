@@ -35,6 +35,10 @@ export interface CreativePartnerRegionReviewV1 {
 }
 
 export interface CreativePartnerSubjectBackgroundControls {
+  /** True when the last cutout stopped because standalone browser mode refuses cutting out an opaque photo. */
+  isWebCutoutRefused?(): boolean;
+  /** Permits one browser-side simpler cut-out turn after the person explicitly presses Use Simpler Cut-Out. */
+  allowSimplerCutoutForNextTurn?(): void;
   /** Latest typed-request limitation; no mask or execution authority leaves the host. */
   getFailure?(): string | null;
   /** What stopped a request answered with plain `unsupported`, when known. It only words the answer. */

@@ -541,8 +541,8 @@ describe('layerProgramFlow.attachedShadow', () => {
 describe('layerProgramFlow.groupedRemoval', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  function readDevelopmentCapture(name: 'source' | 'gemini-pass'): Raster {
-    const path = resolve('scripts/generalImageWorker/__fixtures__/overlay-structure/T3-mailbox-text-02', name + '.png');
+  function readDevelopmentCapture(name: 'source' | 'clean'): Raster {
+    const path = resolve('scripts/generalImageWorker/__fixtures__/overlay-structure/two-marks', name + '.png');
     if (/holdout|heldout/i.test(path)) throw new Error('Expected a development fixture.');
     const physicalPath = realpathSync(path);
     if (/holdout|heldout/i.test(physicalPath)) throw new Error('Expected a development fixture.');
@@ -552,7 +552,7 @@ describe('layerProgramFlow.groupedRemoval', () => {
 
   function captureTargets() {
     const source = readDevelopmentCapture('source');
-    const archived = readDevelopmentCapture('gemini-pass');
+    const clean = readDevelopmentCapture('clean');
     const { width, height } = source;
     const overlay = new Uint8Array(width * height);
     const watermark = new Uint8Array(width * height);
@@ -565,10 +565,11 @@ describe('layerProgramFlow.groupedRemoval', () => {
         const r = source.data[o]!;
         const g = source.data[o + 1]!;
         const b = source.data[o + 2]!;
-        if (x >= 307 && x < 695 && y >= 244 && y < 574 && r > g + 24 && r > b + 24) {
+        // Every pixel that the words or their soft shadow changed by 8 levels or more.
+        if (x >= 250 && x < 750 && y >= 230 && y < 630 && Math.max(Math.abs(r - clean.data[o]!), Math.abs(g - clean.data[o + 1]!), Math.abs(b - clean.data[o + 2]!)) >= 8) {
           overlay[i] = 255;
-          partial.data.set(archived.data.subarray(o, o + 4), o);
-          complete.data.set(archived.data.subarray(o, o + 4), o);
+          partial.data.set(clean.data.subarray(o, o + 4), o);
+          complete.data.set(clean.data.subarray(o, o + 4), o);
         }
         if (x >= 750 && x < 984 && y >= 925 && y < 984 && Math.min(r, g, b) < 247) {
           watermark[i] = 255;
@@ -634,8 +635,8 @@ describe('layerProgramFlow.groupedRemoval', () => {
     const confirmation = false;
     const selected = 'B' as const;
     const expectedCoverage = (label: 'A' | 'B') => [
-      { id: 'marks:0', admittedPixels: 34_839, changedPixels: 34_839 },
-      { id: 'marks:1', admittedPixels: 6_378, changedPixels: label === 'A' ? 0 : 6_378 },
+      { id: 'marks:0', admittedPixels: 53_369, changedPixels: 53_369 },
+      { id: 'marks:1', admittedPixels: 5_510, changedPixels: label === 'A' ? 0 : 5_510 },
     ];
     expect(scores).toEqual([
       { failure: null, coverage: expectedCoverage('A') },

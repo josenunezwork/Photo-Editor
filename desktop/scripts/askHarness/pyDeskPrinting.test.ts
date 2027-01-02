@@ -9,11 +9,14 @@ import { SEEING } from '@/lib/automation/programBox/pixelKit/pixelSeeing';
 import type { DeskTools } from '../pydesk/deskToolsPort';
 import { canTestDesk } from '../pydesk/lockedPython';
 import { openPyDesk, type CellResult, type PyDesk } from '../pydesk/pyDesk';
+import { thisMac } from './fineEdge/edgeHost';
+import { edgeTool } from './pyDeskEdge';
+import { clearTool } from './pyDeskFill';
 import { PRINTING_TOOLS } from './pyDeskPrinting';
 
 const SAMPLES = resolve(import.meta.dirname, '../../../src/ui/hub/samples');
 const no = (): Promise<never> => Promise.reject(new Error('Not asked here.'));
-const tools: DeskTools = { name: 'the kit', find: no, cutout: no, more: PRINTING_TOOLS, close: () => undefined };
+const tools: DeskTools = { name: 'the kit', find: no, cutout: no, more: { ...PRINTING_TOOLS, clear: clearTool({ isHere: () => false, draw: no }), edge: edgeTool({ ...thisMac, lacks: () => 'networks' }) }, close: () => undefined };
 
 /** `six`: the body of the mug without its handle. `beach` stands on its head, so that its calm sky is not what is looked at first; `dog`: a box around the dog, who is no ground. `thing`: the bowl, by its color. */
 const BEGIN = `
@@ -100,7 +103,7 @@ made = cg.print_on(free, blue, gone, ground='stays')
 ys, xs = np.nonzero(off(made, free) > 8)
 say(old=[x + w / 2, y + h / 2, h], at=[(xs.min() + xs.max()) / 2, (ys.min() + ys.max()) / 2, ys.max() + 1 - ys.min()], ok=made.ok, why=made.why, again=cg.print_on(free, blue, six, at=(300, 430), ground='stays').why, plain=cg.print_on(mug, blue, six, ground='stays').why)`);
     said.old.forEach((one, n) => { expect(Math.abs(said.at[n]! - one)).toBeLessThan(6); });
-    expect(said.why).toMatch(/^In the place of the old print: \d+ pixels wide/u);
+    expect(said.why).toMatch(/In the place of the old print: \d+ pixels wide/u);
     expect(said.again).toMatch(/No size was given, so it is "medium": .*names its middle.*The old print that was cleared there was \d+ pixels wide/u);
     expect(said.plain).toMatch(/^No size was given, so it is "medium": \d+ pixels wide, its middle at \(\d+, \d+\)\.$/u);
   });
@@ -113,7 +116,7 @@ zip, meant, faint = cg.print_on(bag, sand, **over), cg.print_on(bag, sand, **ove
 cg.print_on(bag, **dark, anyway=True)
 say(ok=[zip.ok, meant.ok, faint.ok], why=[zip.why, meant.why, faint.why], same=bool((zip == meant).all()))`);
     expect(why).toBeNull();
-    expect(JSON.parse(printed.trim().split('\n').at(-1)!)).toEqual({ ok: [false, true, false], why: [expect.stringContaining('Something else lies where it was laid'), '', expect.stringContaining('nearly the color of what it lies on')], same: true });
+    expect(JSON.parse(printed.trim().split('\n').at(-1)!)).toEqual({ ok: [false, true, false], why: [expect.stringContaining('Something else lies where it was laid'), expect.stringContaining('115 pixels wide, its middle at (325, 312). at names its middle, not its corner.'), expect.stringContaining('nearly the color of what it lies on')], same: true });
     // Each reason is a step that the desk keeps: two for the zip, and for the faint one the kit's and that of the check. Of the faint one that was wanted so the check is not certain.
     expect(steps.map(({ certain, check, tool }) => [tool, check, certain])).toEqual([['print_on', 'way', true], ['print_on', 'way', true], ['print_on', 'way', true], ['print_on', 'print_place', true], ['print_on', 'print_place', false]]);
   });
@@ -134,7 +137,7 @@ bare, made = (cg.print_on(strap, blue, six, in_front=one, ground='stays') for on
 say(over=off(made, strap)[hand == 1].max(), beside=off(made, strap)[402:425, 280:340].min(), why=[bare.why, made.why])`);
     expect(said.over).toBe(0);
     expect(said.beside).toBeGreaterThan(20);
-    expect(said.why).toEqual([expect.stringContaining('Something else lies where it was laid'), '']);
+    expect(said.why).toEqual([expect.stringContaining('Something else lies where it was laid'), expect.stringContaining('No size was given, so it is "medium":')]);
   });
 
   it('finds free room that never touches what is kept, the calmest first, as the kit has it', async () => {
@@ -221,7 +224,7 @@ say(same=[same(cloth), same(rooms), same(lambda m: cg.print_on(mug, blue, six, i
   it('answers out of the store the second time', async () => {
     const code = 'cg.print_on(mug, blue, six, size=90); cg.shading_of(bowl, thing); cg.sticker(cg.cutout(bowl, mask=thing), rim=5)';
     await run(code);
-    expect((await run(code)).calls.map(({ isKept, tool }) => [tool, isKept])).toEqual(['print_on', 'shading_of', 'sticker'].map((tool) => [tool, true]));
+    expect((await run(code)).calls.map(({ isKept, tool }) => [tool, isKept])).toEqual(['print_on', 'shading_of', 'edge', 'sticker'].map((tool) => [tool, true]));
   });
 
   it('answers a wrong call with the few lines of help of that function', async () => {

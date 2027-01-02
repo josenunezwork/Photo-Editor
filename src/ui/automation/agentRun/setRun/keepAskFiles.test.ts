@@ -20,6 +20,9 @@ vi.mock('@/lib/library/thumbnailSizing', async original => ({ ...await original<
 
 import { keepAskFiles } from './keepAskFiles';
 import { takeAskParts } from './setRunAskParts';
+import { askProjectConversationKey, readAskProjectConversation } from '@/ui/automation/agentRun/creative/partner/host/askProjectConversations';
+import { askSetKeepAllSnapshot, countMatchingBatchEntries } from '@/ui/automation/agentRun/creative/partner/askSetKeepAllBatch';
+import { undoStoredAskSetKeepBatch } from '@/ui/automation/agentRun/creative/partner/useAskSetKeepUndo';
 import { onePhoto } from './setRunKeep';
 
 const flat = (value: number) => ({ width: 4, height: 4, data: new Uint8ClampedArray(64).fill(value) });
@@ -63,6 +66,38 @@ it('gives a photo a new version, adds what belongs to no single one, and one Und
   const back = await stored();
   expect(back.map(ref => ref.id).sort()).toEqual(['a', 'b']);
   expect(back.map(headOf).sort()).toEqual(documents.map(headOf).sort());
+});
+
+it('counts a new photo with the others in Ask, and its Undo All takes back just what Keep made', async () => {
+  const { documents, id, stored } = await project('a', 'b'), { createdAt } = useLibraryStore.getState().projects[0]!;
+  await keep(id, [made('a new.png', documents[0]!), made('both.png', null), made('sheet.png', null)]);
+  const said = () => JSON.stringify(readAskProjectConversation(askProjectConversationKey(id, createdAt))), batch = askSetKeepAllSnapshot().batches.at(-1)!;
+  expect(said()).toContain('Kept 3 of 3 photos.');
+  expect(countMatchingBatchEntries(batch, useLibraryStore.getState().projects[0])).toBe(3);
+  // Somebody worked on one of them since: it no longer counts as undoable and stays.
+  await useLibraryStore.getState().setDocumentRating(id, (await stored()).find(({ title }) => title === 'sheet.png')!.id, 5);
+  expect(countMatchingBatchEntries(batch, useLibraryStore.getState().projects[0])).toBe(2);
+  expect(await undoStoredAskSetKeepBatch(batch)).toMatchObject({ undone: 2, leftAlone: [{ name: 'sheet.png', reason: 'changed' }] });
+  const back = await stored();
+  expect(back.map(({ title }) => title).sort()).toEqual(['a.jpg', 'b.jpg', 'sheet.png']);
+  expect(headOf(back.find(ref => ref.id === 'a')!)).toBe(headOf(documents[0]!));
+});
+
+it('still counts old stored records without addedMark, and refuses when the project is not loaded', async () => {
+  const { documents, id } = await project('a');
+  await keep(id, [made('a new.png', documents[0]!), made('both.png', null)]);
+  const batch = askSetKeepAllSnapshot().batches.at(-1)!;
+  const legacyBatch = { ...batch, entries: batch.entries.map(({ addedMark: _drop, ...rest }) => rest) };
+  expect(countMatchingBatchEntries(legacyBatch, useLibraryStore.getState().projects[0])).toBe(2);
+  useLibraryStore.setState({ projects: [] });
+  await expect(keep(id, [made('another.png', null)])).rejects.toThrow(/could not be saved/iu);
+});
+
+it('takes a Keep of new photos alone back from Ask, too', async () => {
+  const { id, stored } = await project('a');
+  await keep(id, [made('sheet.png', null)]);
+  expect(await undoStoredAskSetKeepBatch(askSetKeepAllSnapshot().batches.at(-1)!)).toMatchObject({ undone: 1, leftAlone: [] });
+  expect((await stored()).map(ref => ref.id)).toEqual(['a']);
 });
 
 it('writes over no photo that was changed meanwhile or has unsaved changes: the result comes beside it', async () => {

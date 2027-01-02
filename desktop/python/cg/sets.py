@@ -15,11 +15,12 @@ from PIL import Image, ImageOps
 
 from . import check, edges, link, selfcheck
 from .asked import asked, packed
+from .fine_edge import Edge, finer
 from .layout import in_it, seen_of
 from .odd import drawings, standing_apart
 from .pictures import GIVEN, LAYERED, PHOTOS, names_here, picture, read_picture, why_unreadable
 from .rounds import asked_in_rounds
-from .seeing import NothingFound, cutout
+from .seeing import NothingFound, cut_along, said_if_soft
 from .told import WrongCall, told
 
 MOST_LETTERS = 700
@@ -89,7 +90,7 @@ class Photo:
         self._lies(path)
 
     def _lies(self, path):
-        self._path, self._cover, self._row = path, _covers.get(path), None
+        self._path, self._cover, self._row, self._fine = path, _covers.get(path), None, None
 
     def __repr__(self):
         return f'<photo {self.name}>'
@@ -143,16 +144,33 @@ class Photo:
             raise NothingFound(f'{self.name}: {self._row and self._row["why"] or "no thing was found in it"}.')
         return mask
 
+    def _edge(self):
+        """Its mask after the last step of each cut-out. What was said of the old edge counts no more where there is a new one that lies elsewhere; and where there was no room for
+        that, somebody has to look whether the edges of the set go together. In a picture that was made here the edge is known."""
+        if self._path in _covers:
+            return Edge(self.mask())
+        if self._fine is None:
+            mask, row = self.mask(), self._row
+            edge = finer(self.img, mask, is_settled=row['isSettled'], waits=True, said=' '.join(row['rim']))
+            self._fine = zlib.compress(np.rint(edge.mask * 255).astype(np.uint8), 1), edge.is_drawn
+            if edge.is_drawn:
+                for one in set(row['rim']).difference(edge.still):
+                    row['doubt'] = ' '.join(row['doubt'].replace(one, '').split())
+            elif edge.is_passing:
+                row['doubt'] = f'{row["doubt"]} {edge.why}'.strip()
+        cover, is_drawn = self._fine
+        return Edge(np.frombuffer(zlib.decompress(cover), np.uint8).reshape(self.img.shape[:2]) / np.float32(255), is_drawn)
+
     def thing(self, img=None):
         """What stands in it on clear ground, with its own colors at the rim, cut to its place; and that place, as two slices. `img`: the photo in another light."""
-        mask = self.mask()
+        mask = self._edge().mask
         spot = edges.around(mask)
         return edges.own_colors((self.img if img is None else img)[spot].copy(), mask[spot].copy()), spot
 
     @property
     def cut(self):
         """What stands in it, as cg.cutout gives it."""
-        made = cutout(self.img, mask=self.mask())
+        made = said_if_soft(cut_along(self.img, self._edge(), True, '', False, False))
         doubt = self._row and (self._row['why'] or self._row['doubt'])
         if doubt:
             made.ok, made.sure, made.why = False, False, ' '.join(filter(None, [f'{doubt.rstrip(".")}.', made.why]))

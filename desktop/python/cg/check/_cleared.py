@@ -6,7 +6,7 @@ import numpy as np
 
 from .. import left_over, shades
 from ..edges import kept as once
-from . import _fill, _patches, _rest, _unlike
+from . import _fill, _lines, _patches, _rest, _unlike
 from ._grain import smeared
 from ._pixels import box_of, cover_of, on_gray, up_to_1
 from ._result import Fault, at, result
@@ -25,6 +25,8 @@ BEHIND, ENDS = (15, 18, 21), 0.3
 """So many cells behind the spot where an edge comes up to the rim it is looked for again; with less than such a share of its step it ends there."""
 SMEARED = 3
 """How strong a smear is: it lies over most of the place, so it shows more than a filling that has the grain of the ground and lacks its pattern."""
+CLOUD, CLOUDED = 15, 1.5
+"""So far from the ground, of 255, a soft cloud counts as much as any other fault, and up to so many times as much where it is farther. An edge of as much is seen sooner and counts for more."""
 LEFT = {'shadow': 'Its shadow still stands', 'part': 'A part was left out of the mask'}
 LAY = 'Lay a piece of the same ground from beside it there, with a soft edge.'
 
@@ -146,7 +148,7 @@ def _places(near):
 
 def rest(before, after, mask, kept=None):
     """Whether a thing that was taken away is gone: no piece of it left, no patch that shows, no smear in its place, no shadow of it beside that.
-    `mask`: what was to go; `kept`: a mask of what was to stay. A soft shade of the ground itself is no fault.
+    `mask`: what was to go; `kept`: a mask of what was to stay. A soft shade of the ground itself is no fault, and a clear sky no smear.
     Numbers: `step`, how much darker (below 0) or lighter the filled place is all around its rim; `pattern`, how much of the ground's own pattern it has, 1 as much as beside it."""
     own, cover = _rest.rest(before, after, mask, kept), cover_of(mask, before)
     # Nobody sees the colors that a file keeps under what is clear.
@@ -157,6 +159,9 @@ def rest(before, after, mask, kept=None):
     left = _left_standing(before, after, cover if kept is None else np.where(cover_of(kept, before, 'kept') > 127, 0, cover).astype(np.uint8))
     if left:
         faults.append(Fault('left over', f'A piece of it still stands{at(left)}, as a line or some specks: fill that place again, a little wider.', left))
+    if any(_rest.SMOOTH in one.why for one in own.faults) and _unlike.is_clear(near.after, near.rim):
+        # The pattern of trees or rocks near by is none that a clear sky has to have.
+        own = result([one for one in own.faults if _rest.SMOOTH not in one.why], _rest.GONE, own.numbers)
     still, out = shades.beside(near.after, near.mask, near.before), _left_out(near, None if kept is None else cover_of(kept, before, 'kept'))
     # What is told of a shadow is not told once more as a piece of the thing.
     if out and not (still and inside(out, still[1]) > 0.5):
@@ -168,8 +173,8 @@ def rest(before, after, mask, kept=None):
 
 
 def fill(before, after, mask, stays=None):
-    """Whether a filled place goes on as the ground around it: no long edge that breaks in it, no patch, no smear and no even field, no step of light or color and no thin line along its rim, no straight edge and no marks through it that the ground has nowhere, no piece laid again and again, no thing beside it touched.
-    `mask`: the filled place; `stays`: a mask of what was held out of it. It is measured on a copy with a long side of 1400 at most.
+    """Whether a filled place goes on as the ground around it: no long edge that breaks in it, no joint or other fine line that changes at its rim, no patch, no smear, no soft cloud and no even field, no step of light or color and no thin line along its rim, no straight edge and no marks through it that the ground has nowhere, no piece laid again and again, no thing beside it touched.
+    `mask`: the filled place; `stays`: a mask of what was held out of it. It is measured on a copy with a long side of 1400 at most, and its fine lines at their own size.
     Numbers: `rough`, its hard edges that go on from nothing, in lengths of the place; `strange`, how many times stranger than bare ground, None where there is none to compare."""
     own, cover = _fill.fill(before, after, mask, stays), cover_of(mask, before)
     before, after = on_gray(before), on_gray(after)
@@ -177,7 +182,8 @@ def fill(before, after, mask, stays=None):
     if not near:
         return own
     faults, places = [], _places(near)
-    smear = smeared(after, (cover > 255 * SOME) * np.uint8(255))
+    filled = (cover > 255 * SOME) * np.uint8(255)
+    smear = smeared(after, filled)
     if smear:
         faults.append(Fault('grain', f'The filling is smeared{at(smear)}: it has not the grain of the ground around it. {LAY}', smear, SMEARED))
     elif (even := _unlike.even_field(near.after, near.rim)):
@@ -204,8 +210,15 @@ def fill(before, after, mask, stays=None):
     again = next((box for box in (repeated(near.after, place) for place in places[:1]) if box), None)
     if again:
         faults.append(Fault('again', f'One piece of the ground lies several times in the filled place{at(near.own(again))}: lay other ground there.', near.own(again), 0.6))
+    much, soft = _unlike.cloud(near.after, near.rim)
+    if soft:
+        faults.append(Fault('cloud', f'A soft cloud lies in the filled place{at(near.own(soft))}: the calm ground around it goes on without one. {LAY}', near.own(soft), min(CLOUDED, much / CLOUD)))
     # They are the last thing that is looked for: an edge or a joint that was told has steps of its own.
     run = None if own.faults or faults else _unlike.marks(near.after, near.rim)
     if run:
         faults.append(Fault('marks', f'Marks run through the filled place{at(near.own(run))} that the ground around it has nowhere, as across the grain of wood or in a weave of another kind. {LAY}', near.own(run)))
+    fine = _lines.changed(after, filled, RIM)
+    if fine:
+        much, spot = fine
+        faults.append(Fault('lines', f'Joints or other fine lines of the ground are of another width, color or place in the filled place, so{at(spot)}: seen at full size they break at its rim. Lay a strip of each from beside it on through there.', spot, much))
     return result([*own.faults, *faults], own.why, own.numbers)

@@ -10,7 +10,7 @@ import { parseArgs } from 'node:util';
 import type { DeskTools } from '../pydesk/deskToolsPort';
 import { startKernel } from '../pydesk/kernelProcess';
 import { openPyDesk } from '../pydesk/pyDesk';
-import { deskTools } from './pyDeskTools';
+import { trialTools } from './pyDeskTools';
 
 const SAMPLE = resolve(import.meta.dirname, '../../../src/ui/hub/samples/sample-product-mug.jpg');
 const { values: { env, keep } } = parseArgs({ args: process.argv.slice(process.argv.indexOf('--') + 1 || 2), options: { env: { type: 'string' }, keep: { type: 'string' } } });
@@ -40,7 +40,7 @@ for turn in range(3):
 print(times)`);
 await way.close();
 
-const sample = await openPyDesk({ folder: join(at, 'sample'), photos: [SAMPLE], tools: deskTools(join(at, 'sample/store/cuts')), ...python });
+const sample = await openPyDesk({ folder: join(at, 'sample'), photos: [SAMPLE], tools: trialTools(join(at, 'sample/store/cuts')), ...python });
 const cut = await sample.run('img = cg.open("sample-product-mug.jpg")\ncut = cg.cutout(img)\nmask = cut.mask\ncg.show(img, over=cut)\nprint([cut.shape == img.shape and mask.shape == img.shape[:2], mask.dtype.name, float(mask.min()), float(mask.max()), round(float(mask.mean()), 3), cut.box, cut.sure, cut.why])');
 const again = await sample.run('other = cg.cutout(img)\nprint(bool((other == cut).all()))\nprint([(one.box, one.color, one.part_of, one.sure) for one in cg.find(img)])');
 await sample.close();

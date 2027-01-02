@@ -94,7 +94,7 @@ async function pngOf({ height, pixels, width }: Extract<DesktopDeskGive, { reado
 
 const filesOf = (row: AnyDeskRow | undefined): readonly unknown[] => { const { files } = (row ?? {}) as { readonly files?: unknown }; return Array.isArray(files) ? files.map((one: { readonly file?: unknown }) => one.file) : []; };
 /** Only files that a row named go out. */
-const namedIn = (rows: readonly AnyDeskRow[]): ReadonlySet<unknown> => new Set(rows.flatMap((row) => [(row as { readonly file?: unknown }).file, ...filesOf(row)]));
+const namedIn = (rows: readonly AnyDeskRow[]): ReadonlySet<unknown> => new Set(rows.flatMap((row) => { const { file, large } = row as { readonly file?: unknown; readonly large?: unknown }; return [file, large, ...filesOf(row)]; }));
 /** What came of a job that is over: what its last row hands over, or else all that it had made until then. */
 const madeIn = (rows: readonly AnyDeskRow[]): readonly unknown[] => { const last = filesOf(rows.at(-1)); return last.length > 0 ? last : rows.filter(({ is }) => is === 'try').flatMap(filesOf); };
 
