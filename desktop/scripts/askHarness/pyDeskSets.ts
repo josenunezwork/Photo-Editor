@@ -4,7 +4,7 @@
  * this Mac runs, and nothing is sent.
  */
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { availableParallelism, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
 
@@ -32,6 +32,7 @@ import { encodeTiff } from '@/lib/export/tiff';
 import { pictureDigest } from '../pydesk/deskStore';
 import { ToldFailure, type DeskPicture, type NamedTool } from '../pydesk/deskToolsPort';
 import { isRecord } from '../pydesk/frames';
+import { usualMask } from './deskCutters';
 import { knowAside, type KnowAside } from './knowAside';
 import type { Rounds } from './pyDeskRounds';
 
@@ -63,13 +64,11 @@ export function whileItAnswers(sam: SamFinder, noAnswerMs = NO_ANSWER_MS): SamFi
   };
   return { byName: (...given) => ask(() => sam.byName(...given)), inBox: (...given) => ask(() => sam.inBox(...given)), missed: () => missed, rests: () => performance.now() < restsTo };
 }
-/** From so many cores on two of the app's rows of processes stand side by side: each of them holds back for a window that is not here. */
-const CORES_FOR_TWO = 24;
-/** The cut and the measures of Ask's sets, in processes of their own, each with a model of its own. `folder`: where each cut stays, under the print of its photo. */
+/** The cut and the measures of Ask's sets, in processes of their own, sharing the GPU cut-out model when available. `folder`: where each cut stays, under the print of its photo. */
 export function setHands(folder: string, sam: SamFinder | null = null): SetHands {
   const pending = new Map<string, ReturnType<SetHands['know']>>(), finder = sam && whileItAnswers(sam);
   let rows: readonly KnowAside[] = [], desk = '', next = 0;
-  const begin = (): void => { if (!rows.length) rows = Array.from({ length: availableParallelism() >= CORES_FOR_TWO ? 2 : 1 }, () => knowAside(folder, finder)); if (!desk) desk = mkdtempSync(join(tmpdir(), 'py-desk-set-')); mkdirSync(folder, { recursive: true }); };
+  const begin = (): void => { if (!rows.length) rows = [knowAside(folder, finder, undefined, usualMask)]; if (!desk) desk = mkdtempSync(join(tmpdir(), 'py-desk-set-')); mkdirSync(folder, { recursive: true }); };
   const cutOne: SetHands['know'] = async (photo, print, signal) => {
     // SAM cuts better, so what was cut without it lies under a name of its own, and is given out only where SAM is not there or does not answer.
     const pathOf = (isSeen: boolean): string => join(folder, `${MADE_BY}-${print}${isSeen ? '-sam' : ''}.cut`), kept = (isSeen: boolean): KeptCut | null => { try { return deserialize(readFileSync(pathOf(isSeen))) as KeptCut; } catch { return null; } };

@@ -57,6 +57,9 @@ export async function placesNamed(photo: Pixels, thing: string, sam: SamFinder, 
 export async function samLooks(photo: Pixels, asked: Box, thing: string, sam: SamFinder, find: (part: Pixels, signal: AbortSignal) => Promise<Uint8Array>, signal: AbortSignal): Promise<SamFound | null> {
   const area = roomy(asked, ROOM, photo), part = cut(photo, area), small = scaled(part, SEES), by = small.width / part.width;
   const box: Box = { left: (asked.left - area.left) * by, top: (asked.top - area.top) * by, right: (asked.right - area.left) * by, bottom: (asked.bottom - area.top) * by };
+  // Ask the free finder while it is still warm from the whole-photo pass, before SAM takes the large-model slot.
+  const freeRaw = await find(part, signal);
+  signal.throwIfAborted();
   const inBox = await sam.inBox(small, box, signal);
   signal.throwIfAborted();
   if (!inBox) return null;
@@ -65,7 +68,7 @@ export async function samLooks(photo: Pixels, asked: Box, thing: string, sam: Sa
   const readings = [...WHOLES.flatMap((n) => inBox.outlines[n] ?? []).map((one) => readingOf(one, small, box, false)), ...(named?.outlines ?? []).map((one) => readingOf(one, small, box, true))].filter((one) => one !== null);
   const best = likeliest(readings);
   if (!best) return null;
-  const seen = meant(await find(part, signal), area, asked), free: Found | null = seen && { ...seen, area, grid: FINDER_GRID };
+  const seen = meant(freeRaw, area, asked), free: Found | null = seen && { ...seen, area, grid: FINDER_GRID };
   signal.throwIfAborted();
   const { cover, isLeftOut } = free ? completed(best, readings, nearest(free.cover, part, small), small, /\bwith\b/iu.test(thing)) : { cover: best.cover, isLeftOut: false };
   const whole = meant(coverAt(cover, small, part), area, asked);
