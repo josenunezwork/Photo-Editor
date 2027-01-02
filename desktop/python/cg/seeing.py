@@ -238,6 +238,7 @@ def cut_along(img, edge, sure, why, is_found, is_ours, is_named=True, box=None):
         selfcheck.tell('cutout', doubts, img, made)
         print(f'cg.cutout: {selfcheck.said(doubts)}')
     if not made.sure:
+        selfcheck.heard.append(('cutout', why or 'the cut-out is not sure'))
         print(f'cg.cutout is not sure: {why}')
     for one in stands.faults:
         # No fault of the cut-out, but whoever gives it a shadow has to know.
