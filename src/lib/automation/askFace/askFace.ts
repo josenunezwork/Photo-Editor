@@ -119,7 +119,7 @@ export interface AskRoadRun {
   /** What lies on the photo and is not kept yet, small: no longer than `edge`. Null where nothing does, or nobody can read it. */
   look?(edge: number): AskLook | null;
   /** Null: kept, as one step of Undo, or saved. `went`: the same, and where each went. Otherwise a sentence why not. `leaveOut`: files the person does not want. `undecided`: files they have not decided about: those are neither kept nor thrown away, and `waits` says how many are still there; a `did anew` tells what is left to keep. */
-  keep(leaveOut: readonly string[], onStep: (words: string) => void, undecided?: readonly string[]): Promise<string | null | { readonly went: string; readonly waits?: number }>;
+  keep(leaveOut: readonly string[], onStep: (words: string) => void, undecided?: readonly string[]): Promise<string | null | { readonly went: string; readonly waits?: number; readonly kept?: readonly { readonly id: string; readonly tile: string }[] }>;
   /** What was made goes back into the project its photos are from. */
   readonly intoProject?: boolean;
   /** Thrown away on purpose: nothing of it stays. */

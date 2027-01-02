@@ -1,12 +1,11 @@
 /** Keep, when the bar holds photos of a project: its pictures go back into that project, all else to Downloads. Then it says where each went. */
 import { namesOf } from '@/lib/automation/programBox/manyNames';
 import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
-import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { matchesProjectPhotoHead, projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { useLibraryStore } from '@/state/libraryStore';
-import { projectChangesNewestFirst, projectChangeUndone, subscribeProjectChangeRetired } from '@/state/projectUndoStack';
+import { subscribeKeptPhotoSettled, type KeptPhotoId, type KeptPhotoSettled, type KeptPhotoSettledListener } from '@/state/projectLongStep';
 import { unpacked, type PictureResult } from '@/ui/canvas/program-box-lazy/packedPictures';
 
 import { photoOfProject, type HomeProject, type KeptPicture, type MadePicture } from './projectFiles';
@@ -17,6 +16,7 @@ const COPY = {
   photos: (names: readonly string[]) => (names.length === 1 ? `${quoted(names)} is a new photo in this project.` : `${countNoun(names.length, 'new photo')} in this project: ${quoted(names)}.`),
   why: { unsaved: 'has changes that are not saved', changed: 'was changed meanwhile', open: 'is open in another window' },
   beside: (name: string, why: string, made: string) => `“${name}” ${why}, so it stays as it is. The result, made from the photo as it was saved, is a new photo beside it: “${made}”.`,
+  stayed: (names: readonly string[]) => (names.length === 1 ? `${quoted(names)} was changed since, so it stays as it is.` : `${quoted(names)} were changed since, so they stay as they are.`),
   downloads: (names: readonly string[]) => `In Downloads: ${namesOf(names, 5)}.`, undo: (steps: number) => (steps > 1 ? 'Undo takes back what is in the project, one Keep at a time.' : 'One Undo takes back what is in the project.'),
 } as const;
 
@@ -40,21 +40,11 @@ async function pixelsOf({ bytes, height, packed, width }: PictureResult): Promis
   return { width: read.width, height: read.height, data: new Uint8ClampedArray(read.data.buffer as ArrayBuffer, read.data.byteOffset, read.data.byteLength) };
 }
 
-interface Kept { readonly made: string; readonly photo: LibraryDocumentRef | null; readonly how: KeptPicture; /** The new photo put into the project, when `how.is === 'photo'`. */ readonly addedId?: string; /** It is not kept any more. */ readonly back: () => void }
-/** One press of Keep, and its step in the project's Undo. */
-interface Press { readonly projectId: string; step: ProjectChange | null; pictures: Kept[]; readonly knownIds: Set<string> }
-function stands({ projectId, step }: Press, { addedId, how, photo }: Kept): boolean {
-  if (!step) return true;
-  // A step can go back photo by photo, and an Undo can leave some where they are.
-  const still = step.kept?.still?.();
-  if (how.is === 'version') return still && !(still instanceof Promise) ? still.includes(photo!.id) : !projectChangeUndone(step);
-  // A new photo is kept while it lies in the project: one that somebody worked on since stays there when the step goes back, and the step hears of one that is taken out only after the project did.
-  if (addedId !== undefined && useLibraryStore.getState().projects.some(({ id }) => id === projectId)) return photoNow(projectId, addedId) !== undefined;
-  return !projectChangeUndone(step);
-}
+interface Kept { readonly made: string; readonly photo: LibraryDocumentRef | null; readonly how: KeptPicture; /** The project photo id and stored version id written by Keep. */ readonly id: string; readonly tile: string; /** Settled by Undo as changed since: stays kept and is no longer undoable. */ stayed?: true; /** It is not kept any more. */ readonly back: () => void }
+/** One press of Keep. */
+interface Press { readonly projectId: string; pictures: Kept[] }
 const whose = (one: Kept): unknown => (one.how.is === 'version' ? one.photo!.id : one);
 const photoNow = (projectId: string, id: string): LibraryDocumentRef | undefined => useLibraryStore.getState().projects.find(one => one.id === projectId)?.documents.find(one => one.id === id);
-const stepsOf = (projectId: string): readonly ProjectChange[] => { const project = useLibraryStore.getState().projects.find(({ id }) => id === projectId); return project ? projectChangesNewestFirst(projectId, project.createdAt) : []; };
 
 /** Where each lies by now, across every press of Keep. What the project's Undo takes back is out of it again. */
 export class WentWhere {
@@ -69,36 +59,61 @@ export class WentWhere {
   }
   /** A press of Keep: `keep` puts its pictures into the project and tells of each by `picture`. */
   async press(projectId: string, keep: () => Promise<void>): Promise<void> {
-    const before = stepsOf(projectId), knownIds = new Set(useLibraryStore.getState().projects.find(({ id }) => id === projectId)?.documents.map(({ id }) => id) ?? []), press: Press = { projectId, step: null, pictures: [], knownIds };
-    this.presses.push(press);
-    // One that breaks off has its step, too.
-    try { await keep(); } finally { press.step = stepsOf(projectId).find(one => !before.includes(one) && (one.kept !== undefined || one.field === 'added')) ?? null; }
+    this.presses.push({ projectId, pictures: [] });
+    await keep();
   }
   /** Told right after it was saved: what lies there now is ours. */
-  picture({ of, title }: MadePicture, how: KeptPicture, back: () => void): void {
+  picture({ of, title }: MadePicture, how: KeptPicture, saved: KeptPhotoId, back: () => void): void {
     const press = this.presses.at(-1)!, now = how.is === 'version' && of ? photoNow(press.projectId, of.ref.id) : undefined;
     if (now) this.own.set(now.id, [...this.own.get(now.id) ?? [], now]);
-    const addedId = how.is === 'photo' ? useLibraryStore.getState().projects.find(({ id }) => id === press.projectId)?.documents.find(({ id }) => !press.knownIds.has(id))?.id : undefined;
-    if (addedId !== undefined) press.knownIds.add(addedId);
-    press.pictures.push({ made: title, photo: now ?? of?.ref ?? null, how, ...(addedId !== undefined ? { addedId } : {}), back });
+    press.pictures.push({ made: title, photo: now ?? of?.ref ?? null, how, id: saved.id, tile: saved.tile, back });
   }
   file({ name }: ProgramBoxResult): void { this.files.push(last(name)); }
-  /** Lets go of all that was taken back since, and names them: a photo that was kept twice is one. */
-  takenBack(): readonly unknown[] {
-    const back: unknown[] = [];
-    for (const press of this.presses) press.pictures = press.pictures.filter((one) => { const isHere = stands(press, one); if (!isHere) { back.push(whose(one)); one.back(); } return isHere; });
-    return back;
+  /** Applies one settled Undo outcome for a kept photo. Returns what was taken back, and whether any photo newly stayed because it changed since. */
+  settle(projectId: string, refId: string, tile: string | undefined, outcome: KeptPhotoSettled): { readonly takenBack: readonly unknown[]; readonly stayed: boolean } {
+    const takenBack: unknown[] = [];
+    let stayed = false;
+    const matches = (one: Kept): boolean => one.id === refId && (tile === undefined || one.tile === tile);
+    for (const press of this.presses) {
+      if (press.projectId !== projectId) continue;
+      if (outcome === 'undone') {
+        press.pictures = press.pictures.filter((one) => {
+          if (!matches(one)) return true;
+          takenBack.push(whose(one));
+          one.back();
+          return false;
+        });
+      } else {
+        press.pictures = press.pictures.filter((one) => {
+          if (one.stayed || !matches(one)) return true;
+          // Superseded by a newer Keep on this same sheet: not a change outside it.
+          if (one.how.is === 'version' && this.presses.some(other => other.projectId === projectId && other.pictures.some(entry => entry !== one && !entry.stayed && entry.how.is === 'version' && entry.id === one.id))) return false;
+          one.stayed = true;
+          stayed = true;
+          return true;
+        });
+      }
+    }
+    return { takenBack, stayed };
+  }
+  /** Every photo currently kept and still undoable, across every press of Keep. */
+  kept(): readonly KeptPhotoId[] {
+    return this.presses.flatMap(one => one.pictures.flatMap(entry => (entry.stayed ? [] : [{ id: entry.id, tile: entry.tile }])));
   }
   /** Empty while nothing is kept. */
   get words(): string {
-    const { files } = this, presses = this.presses.filter(one => one.pictures.length > 0), pictures = presses.flatMap(one => one.pictures), versions = [...new Map(pictures.filter(({ how }) => how.is === 'version').map(({ photo }) => [photo!.id, photo!.title])).values()], own = pictures.filter(({ how }) => how.is === 'photo' && !how.why).map(({ made }) => made);
-    const beside = pictures.flatMap(({ how, made, photo }) => (how.is === 'photo' && how.why && photo ? [COPY.beside(photo.title, COPY.why[how.why], made)] : []));
-    return [...(versions.length ? [COPY.versions(versions)] : []), ...(own.length ? [COPY.photos(own)] : []), ...beside, ...(files.length ? [COPY.downloads(files)] : []), ...(presses.length ? [COPY.undo(presses.length)] : [])].join(' ');
+    const { files } = this, pictures = this.presses.flatMap(one => one.pictures), active = pictures.filter(one => !one.stayed);
+    const activeIds = new Set(active.flatMap(({ photo }) => (photo ? [photo.id] : [])));
+    const versions = [...new Map(active.filter(({ how }) => how.is === 'version').map(({ photo }) => [photo!.id, photo!.title])).values()];
+    const own = active.filter(({ how }) => how.is === 'photo' && !how.why).map(({ made }) => made);
+    const beside = active.flatMap(({ how, made, photo }) => (how.is === 'photo' && how.why && photo ? [COPY.beside(photo.title, COPY.why[how.why], made)] : []));
+    const stayed = [...new Set(pictures.filter(one => one.stayed && !(one.photo && activeIds.has(one.photo.id))).map(({ how, made, photo }) => (how.is === 'version' ? photo!.title : made)))];
+    const undoable = this.presses.filter(one => one.pictures.some(entry => !entry.stayed));
+    return [...(versions.length ? [COPY.versions(versions)] : []), ...(own.length ? [COPY.photos(own)] : []), ...beside, ...(stayed.length ? [COPY.stayed(stayed)] : []), ...(files.length ? [COPY.downloads(files)] : []), ...(undoable.length ? [COPY.undo(undoable.length)] : [])].join(' ');
   }
 }
 
-/** Hears of every change that Undo could have made to a project. */
-export function hearOfUndo(listener: () => void): () => void {
-  const stops = [subscribeProjectChangeRetired(listener), useLibraryStore.subscribe((now, was) => { if (now.projects !== was.projects) listener(); })];
-  return () => { for (const stop of stops) stop(); };
+/** Hears of every kept photo settled by Undo. */
+export function hearOfUndo(listener: KeptPhotoSettledListener): () => void {
+  return subscribeKeptPhotoSettled(listener);
 }

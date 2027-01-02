@@ -28,6 +28,7 @@ import type { Lacks, LacksClick } from '@/lib/shell/askLacks';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import type { Document } from '@/model/Document';
+import type { KeptPhotoSettled } from '@/state/projectLongStep';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -209,17 +210,16 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   /** Since the last Keep. */
   let undone = new Set<unknown>(), isFollowing = false;
   /** What the project's Undo takes back while this still lies there is made and not kept again. */
-  const hearBack = (): void => {
-    const back = went.takenBack();
-    for (const one of back) undone.add(one);
-    if (back.length > 0 && last) send({ kind: 'did anew', lines: [COPY.takenBack(undone.size), ...(went.words ? [went.words] : [])], keeps: keepsOf(last) });
+  const hearSettled = (projectId: string, refId: string, tile: string | undefined, outcome: KeptPhotoSettled): void => {
+    const { takenBack, stayed } = went.settle(projectId, refId, tile, outcome);
+    for (const one of takenBack) undone.add(one);
+    if ((takenBack.length > 0 || stayed) && last) send({ kind: 'did anew', lines: [...(undone.size > 0 ? [COPY.takenBack(undone.size)] : []), ...(went.words ? [went.words] : [])], keeps: keepsOf(last) });
   };
   const followUndo = (): void => {
-    hearBack();
     undone = new Set();
     if (isFollowing) return;
     isFollowing = true;
-    closed.signal.addEventListener('abort', hearOfUndo(hearBack), { once: true });
+    closed.signal.addEventListener('abort', hearOfUndo(hearSettled), { once: true });
   };
   const three = wish.files ? firstThree(wish.files) : null;
   /** What came of the look at those. */
@@ -621,11 +621,14 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
         one.isLaid = true;
       }
       // What lies in Downloads or on the photo already is not kept a second time.
+      followUndo();
       const wanted = one.results.filter((result, at) => result.kind !== 'layer' && !leaveOut.includes(names[at] ?? result.name) && !undecided.includes(names[at] ?? result.name)), project = projectOf(one.over), pictures = project ? picturesFor(one.results, names, one.over!) : null, inProject = wanted.filter(result => pictures?.has(result) && !one.saved.has(result)), open = wanted.filter(result => !pictures?.has(result) && !one.saved.has(result)), todo = [...inProject, ...open];
       try {
-        followUndo();
-        if (project && pictures && inProject.length > 0) await went.press(project.projectId, () => project.keep(project.projectId, inProject.map((result) => { const made = went.asWeLeftIt(project.projectId, pictures.get(result)!); return { ...made, picture: () => { onTheWay = unsavedFile(one, result); return made.picture(); } }; }), wish.words, closed.signal,
-          (at) => { onStep(PROGRAM_BOX_COPY.saving(at, inProject.length)); }, (at, how) => { const result = inProject[at]!; onTheWay = null; one.saved.add(result); went.picture(pictures.get(result)!, how, () => { one.saved.delete(result); }); }));
+        if (project && pictures && inProject.length > 0) {
+          await went.press(project.projectId, () => project.keep(project.projectId, inProject.map((result) => { const made = went.asWeLeftIt(project.projectId, pictures.get(result)!); return { ...made, picture: () => { onTheWay = unsavedFile(one, result); return made.picture(); } }; }), wish.words, closed.signal,
+            (at) => { onStep(PROGRAM_BOX_COPY.saving(at, inProject.length)); }, (at, how, saved) => { const result = inProject[at]!; onTheWay = null; one.saved.add(result); went.picture(pictures.get(result)!, how, saved, () => { one.saved.delete(result); }); }));
+          if (!closed.signal.aborted && inProject.some(result => !one.saved.has(result))) throw new Error(PROGRAM_BOX_COPY.notSaved);
+        }
         await saveResults(open, name => given.get(name), (at) => { onTheWay = unsavedFile(one, open[at]!); onStep(PROGRAM_BOX_COPY.saving(at, open.length)); }, (result) => { one.saved.add(result); if (project) went.file(result); }, () => closed.signal.aborted);
       } catch (error) {
         if (closed.signal.aborted && onTheWay) leaveBehindToo([onTheWay]);
@@ -639,7 +642,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       const waiting = one.results.filter((result, at) => result.kind !== 'layer' && undecided.includes(names[at] ?? result.name) && !one.saved.has(result));
       for (const result of one.results) if (waiting.length === 0 || result.kind === 'layer') one.saved.add(result);
       if (waiting.length > 0) { send({ kind: 'did anew', lines: [...(went.words ? [went.words] : []), COPY.keptSome(wanted.length, waiting.length)], keeps: keepsOf(one) }); return { went: went.words, waits: waiting.length }; }
-      return project && went.words !== '' ? { went: went.words } : null;
+      return project && went.words !== '' ? { went: went.words, kept: went.kept() } : null;
     },
     look: edge => (last?.draft ? lookAtDraft(last.draft.after, edge) : null),
     drop() { stands = false; closed.abort(); halt(); last?.draft?.drop(); stood?.draft?.drop(); last = null; stood = null; },

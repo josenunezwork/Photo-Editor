@@ -75,7 +75,10 @@ async function keepOne(projectId: string, { file, picture, ref: sent }: ToKeep, 
 /** Gives the name of the Keep, for Undo All. After each photo its way back is stored, so that a Keep that is cut off can be undone as far as it came. */
 export async function keepSet(projectId: string, all: readonly ToKeep[], words: string, signal: AbortSignal, tell: (one: KeptOne) => void, /** New photos that belong to the same step, put in after the others: each is handed to `add`. `most`: how many there are at the most, with those that were refused above. */ more?: { readonly most: number; readonly put: (add: (ref: LibraryDocumentRef) => void) => Promise<void> }): Promise<string | null> {
   const project = useLibraryStore.getState().projects.find((one) => one.id === projectId);
-  if (!project) return null;
+  if (!project || project.deletedAt !== undefined) {
+    for (const one of all) tell({ tileId: one.tileId, refused: COPY.failed });
+    return null;
+  }
   const { keepStep: { beginAskSetKeepStep }, keepUndo: { tellAskProject, undoStoredAskSetKeepBatch }, keptBatches: { recordAskSetKeepBatch } } = askParts();
   const actionId = createId('ask-set'), finish = beginAskSetKeepStep(projectId, actionId, undoStoredAskSetKeepBatch, words), release = useEditorStore.getState().hubOpen ? beginHubKeep() : null, kept: AskSetKeptPhoto[] = [], of = more?.most ?? all.length;
   const add = (one: AskSetKeptPhoto): void => {
