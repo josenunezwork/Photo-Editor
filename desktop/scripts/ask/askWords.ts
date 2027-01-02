@@ -21,8 +21,9 @@ export function isDiskFull(error: unknown): boolean {
 
 export const DISK_FULL_SENTENCE = 'There is no room left on this disk to save the work. Free up space, then run it again.';
 
+/** A command that was stopped says itself what is kept; `stopped` is for one that had no time to. */
 export function cliFailureLine(error: unknown, isAborted: boolean, stopped: string): string {
-  if (isAborted) return stopped;
+  if (isAborted) return error instanceof Sentence && error.message.startsWith('Stopped.') ? error.message : stopped;
   if (isDiskFull(error)) return DISK_FULL_SENTENCE;
   return error instanceof Sentence ? error.message : 'Something went wrong that this command did not expect. Run it again.';
 }

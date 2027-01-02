@@ -210,11 +210,14 @@ it('prefers the stopped message over a Sentence when aborted, and reports disk-f
   const macFull = new Sentence('This Mac had no room to do the work. Close other apps, then run it again.');
   expect(cliFailureLine(macFull, true, 'Stopped.')).toBe('Stopped.');
   expect(cliFailureLine(macFull, false, 'Stopped.')).toBe(macFull.message);
+  const dryRun = new Sentence('Stopped. Nothing was written.');
+  expect(cliFailureLine(dryRun, true, 'Stopped. What was made so far is kept.')).toBe(dryRun.message);
 
   const enospc = Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
   const wrapped = new Error('write failed', { cause: enospc });
   expect(cliFailureLine(enospc, false, 'Stopped.')).toBe(DISK_FULL_SENTENCE);
   expect(cliFailureLine(wrapped, false, 'Stopped.')).toBe(DISK_FULL_SENTENCE);
+  expect(cliFailureLine(new Sentence('It ended before a result was there. Run it again.', { cause: enospc }), false, 'Stopped.')).toBe(DISK_FULL_SENTENCE);
   expect(cliFailureLine(enospc, true, 'Stopped.')).toBe('Stopped.');
   expect(cliFailureLine(new Error('boom'), false, 'Stopped.')).toBe('Something went wrong that this command did not expect. Run it again.');
 });

@@ -49,7 +49,7 @@ export async function openRecord(out: string, given: string, names: readonly str
   mkdirSync(hidden, { recursive: true });
   const [claim] = await heldClaims(hidden);
   if (claim) throw new Sentence(`Another run is writing to ${out} right now. Wait for it, or name another folder after --out. If you are sure that none is, here or on another Mac, delete this file: ${claim.path}`);
-  const release = await batchLock(hidden).catch((error: unknown) => { throw new Sentence(`The record in ${out} could not be opened. ${error instanceof Error ? error.message : ''} Name another folder after --out.`); });
+  const release = await batchLock(hidden).catch((error: unknown) => { throw new Sentence(`The record in ${out} could not be opened. ${error instanceof Error ? error.message : ''} Name another folder after --out.`, { cause: error }); });
   try {
     if (!was) writeFileSync(join(hidden, 'asked.json'), JSON.stringify({ is: 'creative-gates-ask', version: 1, word: asked.word, from } satisfies Bound, null, 1), { flag: 'wx' });
     const journal = await BatchJournal.read<Kept>(hidden).catch(() => { throw new Sentence(`The record in ${out} cannot be read, and nothing in it was changed. Name a new folder after --out.`); }), order = new Map(names.map((name, at) => [name, at]));
