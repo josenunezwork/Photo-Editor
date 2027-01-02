@@ -110,7 +110,7 @@ export async function askWish(asked: Extract<Asked, { is: 'wish' }>, hands: Hand
         if (stop.aborted) throw new Sentence(`Stopped. ${isSet ? `${record.rows().filter(({ files }) => files.length).length.toString()} of ${given.names.length.toString()} are made. ` : ''}What Claude has answered is kept: the same command goes on, and asks only what has no answer yet.`);
         if (late.aborted) throw new Sentence(isSet ? 'It took longer than 12 hours, so it was stopped. The same command goes on, and nothing is asked twice.' : 'It took longer than 20 minutes, so it was stopped. Ask for less at once.');
         if (failed) throw new Sentence(troubleText(failed, price));
-        if (ended) throw ended instanceof Sentence ? ended : new Sentence(endText(ended));
+        if (ended) throw ended instanceof Sentence ? ended : new Sentence(endText(ended), { cause: ended });
       } finally { tools.close(); rmSync(desk, { recursive: true, force: true }); }
     }
     return tellRows(record.rows(), told, 'wish', shellQuote(asked.out), { looked: 'model' });

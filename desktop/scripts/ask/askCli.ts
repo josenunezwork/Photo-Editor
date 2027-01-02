@@ -17,7 +17,7 @@ import { lateTools } from '../pydesk/deskToolsPort';
 import { oncePressed, pressHeard } from './askHands';
 import { takeKeys } from './askKey';
 import { forTerminal, rowText } from './askPlain';
-import { askedIn, helpText, Sentence } from './askWords';
+import { askedIn, cliFailureLine, helpText } from './askWords';
 
 const keys = takeKeys(), typed = process.argv.slice(2), isJson = typed.includes('--json');
 /** With `--json` the rows go out alone, and what a person reads goes beside them. */
@@ -59,7 +59,7 @@ try {
   }
 } catch (error) {
   await pressHeard();
-  lastWord(forTerminal(error instanceof Sentence ? error.message : halt.signal.aborted ? stopped : 'Something went wrong that this command did not expect. Run it again.'));
+  lastWord(forTerminal(cliFailureLine(error, halt.signal.aborted, stopped)));
   process.exitCode = 1;
 }
 // While node closes it hears nothing, and the twin of this Stop would end it as if nothing had been told.
