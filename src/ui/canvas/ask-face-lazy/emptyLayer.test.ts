@@ -34,7 +34,7 @@ import type { ProgramOver } from '@/ui/canvas/program-box-lazy/programOver';
 
 import { programRoad } from './programRoad';
 
-beforeEach(() => { fake.told = []; vi.stubGlobal('navigator', { onLine: true, userActivation: { isActive: true } }); });
+beforeEach(() => { fake.told = []; fake.drawn = 0; vi.stubGlobal('navigator', { onLine: true, userActivation: { isActive: true } }); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
 const SHADOW = expect.stringContaining('“Soft shadow”') as unknown;
@@ -68,4 +68,14 @@ const doc = newFile({width: 80, height: 60}); doc.add(photo, {name: 'Photo'}); d
   await vi.waitFor(() => { expect(all.some(({ kind }) => kind === 'did') || fake.told.length > 0).toBe(true); });
   expect([fake.told, fake.drawn]).toEqual([[], 1]);
   expect(JSON.stringify(all.find(({ kind }) => kind === 'did'))).not.toContain('Nothing was painted');
+});
+it('still sends an empty layer back to the writer once the picture is drawn', async () => {
+  const broken = `const photo = await readPicture('a.jpg'); await imagine(photo, 'a soft shadow');
+const doc = newFile({width: 80, height: 60}); doc.add(photo, {name: 'Photo'}); doc.add(fill(80, 60, 'transparent'), {name: 'Soft shadow'}); savePicture(doc.draw(), 'new.png'); answer({say: 'It has a soft shadow.', did: 'done'});`;
+  fake.programs = [broken, 'second'];
+  const all: AskFaceEvent[] = [], road = programRoad({} as never), files = [new File(['a'], 'a.jpg')];
+  await road.sends(files, new AbortController().signal);
+  road.begin({ words: 'Sand and a soft shadow', files, pictures: true }, (event) => { all.push(event); });
+  await vi.waitFor(() => { expect(all.some(({ kind }) => kind === 'did')).toBe(true); });
+  expect([fake.drawn, fake.told]).toEqual([1, [[broken, SHADOW]]]);
 });

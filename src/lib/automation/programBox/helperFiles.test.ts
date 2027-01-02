@@ -13,11 +13,13 @@ const makeFunction = (async () => undefined).constructor as new (...text: string
 const MUG = { id: 1, name: 'Mug', groups: [], left: 0, top: 0, width: WIDE, height: HIGH, opacity: 1, visible: true };
 /** A dark mug on an even ground, as one layer of the open picture. */
 const photo = change(fill(WIDE, HIGH, '#aab4c8'), (r, g, b, a, x, y) => (x > 300 && x < 700 && y > 600 && y < 1250 ? [90, 70, 60, a] : [r, g, b, a]));
-async function ran(program: string, withEmpty = false): Promise<ProgramBoxOutcome> {
+async function ran(program: string, withEmpty = false, ask?: KitFolder['ask']): Promise<ProgramBoxOutcome> {
   const folder: KitFolder = {
-    names: [], results: [], print: () => undefined, letters: (_text, { size }) => fill(size * 4, size, '#4a3522'), read: () => Promise.reject(new Error('none')),
+    names: ['a.jpg'], results: [], print: () => undefined, letters: (_text, { size }) => fill(size * 4, size, '#4a3522'),
+    read: name => (name === 'a.jpg' ? Promise.resolve({ ...photo, data: new Uint8ClampedArray(photo.data) }) : Promise.reject(new Error('none'))),
     open: { name: 'mug', width: WIDE, height: HIGH, layers: [...(withEmpty ? [{ ...MUG, id: 2, name: 'Retouch' }] : []), MUG] },
     readLayer: id => Promise.resolve(id === 1 ? new Uint8Array(photo.data) : new Uint8Array(photo.data.length)),
+    ...(ask ? { ask } : {}),
   }, { names, runLines, said } = makeCommands(folder);
   await new makeFunction(...Object.keys(names), `"use strict"; return (async () => {${program}\n})()`)(...Object.values(names));
   await runLines();
@@ -127,13 +129,20 @@ it('goes on quietly where one photo of many has nothing to take away', async () 
 });
 
 it('refuses layers of which nobody would see anything, and keeps an empty one that was asked for', async () => {
-  const add = (how: string): Promise<ProgramBoxOutcome> => ran(`const doc = await openFile(); ${how}; doc.saveCopy(); answer({say: 'Done.', did: 'done'});`), clear = "fill(9, 9, 'transparent')";
-  for (const how of [`doc.add(${clear}, {name: 'Dot'})`, `doc.add(fill(9, 9, '#000000'), {name: 'Dot'}).setPicture(${clear})`, "doc.add(fill(9, 9, '#000000'), {name: 'Dot', left: 5000})"]) {
-    const outcome = await add(how);
-    expect(() => withoutEmpty(outcome, '', false)).toThrow(expect.objectContaining({ detail: expect.stringContaining('“Dot”') as unknown }));
-    // Its picture is not drawn yet: the program goes on to its next step.
-    expect(() => withoutEmpty(outcome, 'a dot', true, true)).not.toThrow();
-  }
+  const add = (how: string, ask?: KitFolder['ask']): Promise<ProgramBoxOutcome> => ran(`const doc = await openFile(); ${how}; doc.saveCopy(); answer({say: 'Done.', did: 'done'});`, false, ask), clear = "fill(9, 9, 'transparent')";
+  await expect(add(`doc.add(${clear}, {name: 'Soft shadow'})`)).rejects.toThrow(/“Soft shadow” is empty/u);
+  await expect(add(`doc.add(fill(9, 9, '#000000'), {name: 'Dot'}).setPicture(${clear})`)).rejects.toThrow(/“Dot”/u);
+  await expect(add("doc.add(fill(9, 9, '#000000'), {name: 'Dot', left: 5000})")).rejects.toThrow(/“Dot”/u);
+  // While a picture is still a stand-in, an empty layer made after it passes without being handed back; once real, or before any stand-in, it still throws.
+  const standInAsk: KitFolder['ask'] = () => Promise.resolve({ header: { same: true }, payload: new Uint8ClampedArray(0) });
+  const realAsk: KitFolder['ask'] = () => Promise.resolve({ header: { step: 's1' }, payload: new Uint8ClampedArray(photo.data) });
+  const whileStandIn = await add(`await imagine(await readPicture('a.jpg'), 'a soft shadow'); doc.add(${clear}, {name: 'Dot'})`, standInAsk);
+  expect([layers(whileStandIn), whileStandIn.answer!.missing]).toEqual([[], ['Dot']]);
+  expect(() => withoutEmpty(whileStandIn, 'a dot', true, false)).toThrow(expect.objectContaining({ detail: expect.stringContaining('“Dot”') as unknown }));
+  expect(() => withoutEmpty(whileStandIn, 'a dot', true, true)).not.toThrow();
+  await expect(add(`await imagine(await readPicture('a.jpg'), 'a soft shadow'); doc.add(${clear}, {name: 'Dot'})`, realAsk)).rejects.toThrow(/“Dot” is empty/u);
+  await expect(ran(`const doc = await openFile(); doc.add(${clear}, {name: 'Dot'}); doc.saveCopy(); await imagine(await readPicture('a.jpg'), 'a soft shadow');`, false, standInAsk)).rejects.toThrow(/“Dot” is empty/u);
+  await expect(add(`await imagine(await readPicture('a.jpg'), 'a soft shadow'); doc.one('Mug').hidden = true; doc.add(${clear}, {name: 'Dot'})`, standInAsk)).rejects.toThrow(/what is there stays as it is/u);
   const asked = await add(`doc.add(${clear}, {name: 'Layer', empty: true}).name = 'Retouch'`);
   expect([layers(asked), asked.answer!.missing]).toEqual([['Retouch'], undefined]);
   // First laid, then painted.

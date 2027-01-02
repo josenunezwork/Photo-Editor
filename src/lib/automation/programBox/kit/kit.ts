@@ -673,6 +673,8 @@ export class Doc {
 
   /** The layers of the picture that is open in the app, as they were at the start: new ones go back as layers. Null for a file. */
   private atStart: readonly Drawable[] | null = null;
+  /** True once a photo tool handed back a stand-in, so an empty layer made of it may fill in on the next pass. */
+  private mayStandIn: () => boolean = () => false;
 
   /** `isNew`: a program here makes it from nothing. */
   constructor(public file: PsdParts, private readonly path: string | null, folder: KitFolder, private readonly isNew = false) {
@@ -706,8 +708,9 @@ export class Doc {
   }
   get layers(): Layer[] { return [...this.inside].reverse(); }
   /** What is in it now is what the app has: only what comes later is new. */
-  startHere(): this {
+  startHere(mayStandIn: () => boolean = () => false): this {
     this.atStart = this.inside.map((layer) => layer.drawable());
+    this.mayStandIn = mayStandIn;
     this.original = { records: this.inside.flatMap((layer) => recordsOf(layer)), width: this.width, height: this.height };
     return this;
   }
@@ -855,7 +858,7 @@ export class Doc {
   /** A second one just like it, to be changed apart from it. */
   again(): Doc {
     const next = new Doc({ ...this.file, records: this.inside.flatMap((layer) => recordsOf(layer)) }, this.path, folders.get(this)!);
-    next.original = this.original; next.atStart = this.atStart; for (const id of this.mayBeEmpty) next.mayBeEmpty.add(id);
+    next.original = this.original; next.atStart = this.atStart; next.mayStandIn = this.mayStandIn; for (const id of this.mayBeEmpty) next.mayBeEmpty.add(id);
     for (const [about, sentence] of this.notes) next.note(sentence, about);
     return next;
   }
@@ -905,13 +908,15 @@ export class Doc {
   private giveLayers(): SaveReport {
     if (!this.atStart) throw new Error(`saveCopy needs a name for the copy, like 'name-new.psd'.`);
     const fresh = [...this.all()].reverse().filter(({ inside, record, shown }) => !inside && shown && !this.original.records.includes(record) && record.rect.right > record.rect.left && record.rect.bottom > record.rect.top);
-    const all = fresh.map((layer) => ({ name: layer.name, opacity: layer.opacity, blendMode: layer.blendMode, picture: layer.alone(), mayBeEmpty: this.mayBeEmpty.has(idOf(layer.record)) })), seen = all.filter(({ mayBeEmpty, picture }) => mayBeEmpty || this.isSeen(picture)), /** With nothing else to hand back they go as they are: it may be that their picture is not drawn yet, and only the app knows that. */ given = seen.length ? seen : all;
+    const all = fresh.map((layer) => ({ name: layer.name, opacity: layer.opacity, blendMode: layer.blendMode, picture: layer.alone(), mayBeEmpty: this.mayBeEmpty.has(idOf(layer.record)) })), given = all.filter(({ mayBeEmpty, picture }) => mayBeEmpty || this.isSeen(picture));
     // A layer of the person's own file that was empty before is nothing that is missing now.
     const own = new Set(this.original.records.map(idOf));
-    for (const [at, layer] of fresh.entries()) if (!own.has(idOf(layer.record))) this.noteLaid(layer, seen.includes(all[at]!));
+    for (const [at, layer] of fresh.entries()) if (!own.has(idOf(layer.record))) this.noteLaid(layer, given.includes(all[at]!));
+    const standsIn = all.length > 0 && !given.length && this.mayStandIn();
+    if (all.length && !given.length && !standsIn) throw new Error(`${emptyLayer(all[0]!.name)} Did the person ask for an empty layer: doc.add(picture, { name, empty: true }).`);
     const ofOpen = this.state();
     this.checkLaidOn(this.atStart, given.map(({ blendMode, name, opacity, picture }): Drawable => ({ name, opacity, blendMode, hidden: false, fillOpacity: 1, clipping: false, inside: null, facts: {}, isStale: false, pixels: () => picture, coverage: () => null })));
-    if (!given.length) throw new Error('There is no new or changed layer to give back. Add one with doc.add(picture, { name }).');
+    if (!given.length && !standsIn) throw new Error('There is no new or changed layer to give back. Add one with doc.add(picture, { name }).');
     for (const { blendMode, name, opacity, picture: { data, height, left, top, width } } of given) giveResult(folders.get(this)!, { kind: 'layer', name, left, top, width, height, opacity, blendMode, ofOpen, bytes: new Uint8Array(data) }, /./u, '');
     return { notes: this.noted };
   }
@@ -955,6 +960,8 @@ export class Doc {
 
 /** The number of a layer in its file. */
 const idOf = ({ blocks }: LayerRecord): number => { const data = blocks.find(({ key }) => key === 'lyid')?.data; return data ? new DataView(data.buffer, data.byteOffset).getUint32(0) : -1; };
+/** The usual reasons: nothing was painted on a clear picture, or a mask hides all of it. */
+const emptyLayer = (name: string): string => `The layer “${name}” is empty: every pixel of it is clear, so nobody would see it. Paint it first, like change(fill(width, height, 'transparent'), (r, g, b, a, x, y) => [60, 45, 30, 90]), or leave it out and do not speak of it.`;
 const matches = (text: string, pattern: RegExp): boolean => new RegExp(pattern.source, pattern.flags.replace('g', '')).test(text);
 const recordsOf = (layer: Layer): LayerRecord[] => (layer.inside ? [layer.end!, ...layer.inside.flatMap(recordsOf), layer.record] : [layer.record]);
 
