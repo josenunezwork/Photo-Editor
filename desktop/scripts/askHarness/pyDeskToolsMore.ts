@@ -1,11 +1,13 @@
 /** What cg.recolor, match, relight, shadow, text and doc reach in the app: the functions that Ask's kit has for them. All of it is code on this Mac; no model runs and nothing is sent. cg.clear: pyDeskFill.ts. */
 import { makeCommands } from '@/lib/automation/programBox/kit/commands';
+import { splitPsd } from '@/lib/automation/programBox/kit/container';
 import { inFull, mendedLight, tintOf, type LightOptions, type LightWord } from '@/lib/automation/programBox/kit/fixLight';
 import type { KitFolder } from '@/lib/automation/programBox/kit/folder';
 import { Layer, type Doc } from '@/lib/automation/programBox/kit/kit';
 import { like } from '@/lib/automation/programBox/kit/like';
 import { blankPicture, readColor, type Picture } from '@/lib/automation/programBox/kit/pictures';
 import { recolor, recolorInside } from '@/lib/automation/programBox/kit/recolor';
+import { takeInto } from '@/lib/automation/programBox/kit/takeOut';
 import { nameInFile, rememberWords, textRecord } from '@/lib/automation/programBox/kit/textLayer';
 
 import { ToldFailure, type DeskPicture, type NamedCall, type NamedTool } from '../pydesk/deskToolsPort';
@@ -13,12 +15,13 @@ import { isRecord } from '../pydesk/frames';
 import { largeFillHere, type DeskLargeFill } from './deskLargeFill';
 import { drawTool } from './pyDeskDraw';
 import { clearTool, judgeTool } from './pyDeskFill';
+import { isMarkedOld, withoutOldPicture } from './pyDeskLayered';
 import type { DeskLetters } from './pyDeskLetters';
 import { areaOf, asPicture, bytesOf, isMaskOf, maskIn, type Size } from './pyDeskPictures';
 import { shadowTool } from './pyDeskShadow';
 
 /** Goes into the print of each call: raise it when a function behind these gives something else, or old answers are given out for new ones. */
-const MADE = 7;
+const MADE = 9;
 type Values = Parameters<NamedTool>[0];
 
 const isIn = (value: unknown, least: number, most: number): value is number => typeof value === 'number' && value >= least && value <= most;
@@ -111,7 +114,7 @@ const textTool = (letters: DeskLetters): NamedTool => (args, pictures) => {
   };
 };
 
-const MOST_LAYERS = 200, MOST_SIDE = 30_000, MOST_FILE = 900_000_000;
+const MOST_LAYERS = 200, MOST_SIDE = 30_000, MOST_FILE = 900_000_000, MOST_PART = 480 * 1024 * 1024;
 const ALIGNS = ['left', 'center', 'right'] as const;
 /** `align` and `gap`, pixels more between two lines, of words in several lines; null for one line. */
 interface LaidWords extends Said { readonly left: number; readonly top: number; readonly align: (typeof ALIGNS)[number] | null; readonly gap: number }
@@ -119,13 +122,29 @@ function laidWordsIn(words: Values): LaidWords | null {
   const said = saidIn(words), { align = said?.text.includes('\n') ? 'left' : null, gap = 0, left, top } = words;
   return said && isWhole(left, -MOST_SIDE, MOST_SIDE) && isWhole(top, -MOST_SIDE, MOST_SIDE) && (align === null || ALIGNS.includes(align as typeof ALIGNS[number])) && isIn(gap, -MOST_SIDE, MOST_SIDE) ? { ...said, left, top, align: align as LaidWords['align'], gap } : null;
 }
-interface Laid { readonly name: string; readonly at: readonly [number, number]; readonly size: readonly [number, number]; readonly opacity: number; readonly blend: string; readonly words: LaidWords | null }
+interface LaidPart { readonly bytes: number; readonly width: number | null; readonly height: number | null; readonly rename: boolean; readonly undrawn: string | null }
+function laidPartIn(part: unknown): LaidPart | null {
+  if (!isRecord(part)) return null;
+  const { bytes, height = null, rename = false, undrawn = null, width = null } = part;
+  if (!isWhole(bytes, 1, MOST_PART) || typeof rename !== 'boolean') return null;
+  if (width !== null && !isWhole(width, 1, MOST_SIDE)) return null;
+  if (height !== null && !isWhole(height, 1, MOST_SIDE)) return null;
+  if (width !== null && height !== null) return null;
+  if (undrawn !== null && (typeof undrawn !== 'string' || undrawn.length > 2000)) return null;
+  return { bytes, width, height, rename, undrawn };
+}
+interface Laid { readonly name: string; readonly at: readonly [number, number]; readonly size: readonly [number, number] | null; readonly opacity: number; readonly blend: string; readonly words: LaidWords | null; readonly part: LaidPart | null }
 function laidOf(one: unknown): Laid | null {
   if (!isRecord(one) || !isName(one.name) || !isIn(one.opacity, 0, 1) || typeof one.blend !== 'string' || !/^[a-z ]{1,30}$/u.test(one.blend)) return null;
-  const { at, blend, name, opacity, size, words } = one;
-  if (!Array.isArray(at) || at.length !== 2 || !at.every((side) => isWhole(side, -300_000, 300_000)) || !Array.isArray(size) || size.length !== 2 || !size.every((side) => isWhole(side, 1, MOST_SIDE))) return null;
+  const { at, blend, name, opacity, part = null, size = null, words = null } = one;
+  if (!Array.isArray(at) || at.length !== 2 || !at.every((side) => isWhole(side, -300_000, 300_000))) return null;
+  if (part !== null) {
+    const ownPart = laidPartIn(part);
+    return ownPart && size === null && words === null ? { name, at: at as unknown as Laid['at'], size: null, opacity, blend, words: null, part: ownPart } : null;
+  }
+  if (!Array.isArray(size) || size.length !== 2 || !size.every((side) => isWhole(side, 1, MOST_SIDE))) return null;
   const own = isRecord(words) ? laidWordsIn(words) : null;
-  return words !== null && !own ? null : { name, at: at as unknown as Laid['at'], size: size as unknown as Laid['size'], opacity, blend, words: own };
+  return words !== null && !own ? null : { name, at: at as unknown as Laid['at'], size: size as unknown as Laid['size'], opacity, blend, words: own, part: null };
 }
 /** Words as a text layer. Of one line the kit tells by its place how it is set, but lines stay aligned as they were drawn, or they would jump as soon as somebody edits them. */
 function addWords(doc: Doc, picture: Picture, name: string, words: LaidWords): Layer {
@@ -141,32 +160,97 @@ function addWords(doc: Doc, picture: Picture, name: string, words: LaidWords): L
   doc.inside.push(layer);
   return layer;
 }
+async function openPartDoc(bytes: Uint8Array<ArrayBuffer>): Promise<Doc> {
+  const name = bytes[5] === 2 ? 'part.psb' : 'part.psd';
+  const folder: KitFolder = { names: [name], open: null, results: [], print: () => undefined, letters: () => null, read: () => Promise.resolve(bytes), readLayer: () => Promise.reject(new Error('No picture is open.')) };
+  return (makeCommands(folder).names.openFile as (name: string) => Promise<Doc>)(name);
+}
+const RESIZE_PART = `const { width, height, name, partName, outName } = JSON.parse(await readText('ask.json')), doc = await openFile(partName);
+const top = doc.layers.length === 1 ? doc.layers[0] : doc.group(doc.layers, name);
+top.resize(width !== null ? { width } : { height });
+if (width !== null && top.width !== width) top.resize({ width });
+else if (height !== null && top.height !== height) top.resize({ height });
+for (const one of doc.all()) if (one.kind === 'text') one.sharpWords();
+doc.saveCopy(outName);
+answer({ say: 'Resized.', value: doc.noted });`;
+
 /** `groups`: each of numbers; a group is numbered on after the layers and the groups before it. */
-const docTool: NamedTool = ({ groups, height, layers, width }, [packed, ...more]) => {
+const docTool = (letters: DeskLetters): NamedTool => ({ groups, height, layers, width }, [packed, partsPacked, ...more]) => {
   if (!packed || more.length || !isWhole(width, 1, MOST_SIDE) || !isWhole(height, 1, MOST_SIDE) || !Array.isArray(layers) || !layers.length || layers.length > MOST_LAYERS || !Array.isArray(groups) || groups.length > MOST_LAYERS) return null;
   const laid = layers.map(laidOf), all = laid.filter((one) => one !== null), tied = groups.map((one: unknown, n) => (isRecord(one) && isName(one.name) && Array.isArray(one.of) && one.of.length && one.of.every((id) => isWhole(id, 0, layers.length + n - 1)) ? { name: one.name, of: one.of as number[] } : null)), sets = tied.filter((one) => one !== null);
-  if (all.length < laid.length || sets.length < tied.length || all.reduce((sum, { size: [w, h] }) => sum + w * h, 0) > packed.width * packed.height) return null;
+  const pixelArea = all.reduce((sum, { size }) => sum + (size ? size[0] * size[1] : 0), 0);
+  const partBytesTotal = all.reduce((sum, { part }) => sum + (part ? part.bytes : 0), 0);
+  if (all.length < laid.length || sets.length < tied.length || pixelArea > packed.width * packed.height) return null;
+  if (partBytesTotal > 0 ? (!partsPacked || partBytesTotal > Math.min(MOST_FILE, partsPacked.width * partsPacked.height * 4)) : partsPacked !== undefined) return null;
   return {
     args: { made: MADE, width, height, layers: all, groups: sets },
-    make: ([bytes]) => {
-      const folder = newFolder(), made: Layer[] = [];
-      let from = 0;
+    make: async ([bytes, partStrip], signal) => {
+      const folder = newFolder(), made: Layer[] = [], undrawnNotes: string[] = [];
+      let from = 0, partFrom = 0, totalLeaves = 0, totalGroups = sets.length;
       try {
         const doc = newDoc(folder, width, height);
-        for (const { at: [left, top], blend, name, opacity, size: [w, h], words } of all) {
-          const picture: Picture = { ...blankPicture(w, h, left, top), data: bytes!.data.slice(from, from += w * h * 4) };
+        for (const { at: [left, top], blend, name, opacity, part, size, words } of all) {
+          if (part) {
+            const raw = new Uint8Array(partStrip!.data.buffer, partStrip!.data.byteOffset + partFrom, part.bytes).slice();
+            partFrom += part.bytes;
+            let partDoc = await openPartDoc(raw);
+            const partAll = partDoc.all(), leaves = partAll.filter(({ kind }) => kind !== 'group').length, subGroups = partAll.length - leaves + (partDoc.layers.length > 1 ? 1 : 0);
+            if ((totalLeaves += leaves) > MOST_LAYERS) throw new ToldFailure(`a file has at most ${MOST_LAYERS} layers here.`);
+            if ((totalGroups += subGroups) > MOST_LAYERS) throw new ToldFailure(`a file has at most ${MOST_LAYERS} groups here.`);
+            if (part.undrawn) undrawnNotes.push(part.undrawn);
+            else if (isMarkedOld(partDoc.file)) undrawnNotes.push(`“${name}” has changes that only Photoshop can draw`);
+            if (part.width !== null || part.height !== null) {
+              if (partAll.some(({ kind }) => kind === 'text') && letters.run) {
+                const isPsb = raw[5] === 2, partName = isPsb ? 'part.psb' : 'part.psd', outName = isPsb ? 'resized.psb' : 'resized.psd';
+                const outcome = await letters.run(RESIZE_PART, signal, { [partName]: { bytes: raw }, 'ask.json': { bytes: new TextEncoder().encode(JSON.stringify({ width: part.width, height: part.height, name, partName, outName })) } });
+                const resized = outcome.results.findLast((result) => result.kind === 'photoshop');
+                if (!resized) throw new Error('The box gave no resized part.');
+                partDoc = await openPartDoc(new Uint8Array(resized.bytes));
+                for (const note of (outcome.answer?.value as readonly string[] | undefined) ?? []) doc.note(note);
+              } else {
+                const topLayer = partDoc.layers.length === 1 ? partDoc.layers[0]! : partDoc.group(partDoc.layers, name);
+                topLayer.resize(part.width !== null ? { width: part.width } : { height: part.height! });
+                if (part.width !== null && topLayer.width !== part.width) topLayer.resize({ width: part.width });
+                else if (part.height !== null && topLayer.height !== part.height) topLayer.resize({ height: part.height });
+                for (const note of partDoc.noted) doc.note(note);
+              }
+            }
+            const copied: Layer[] = [];
+            for (const srcLayer of partDoc.inside) {
+              const { layer: one, notes: takeNotes } = takeInto(srcLayer, doc);
+              for (const note of takeNotes) doc.note(note);
+              copied.push(one);
+            }
+            const layer = copied.length === 1 ? copied[0]! : doc.group(copied, name);
+            if (copied.length === 1 && part.rename) layer.name = name;
+            layer.move({ left, top });
+            if (opacity < 1) layer.opacity = Math.round(layer.opacity * opacity * 100) / 100;
+            if (blend !== 'normal') layer.blendMode = blend as typeof layer.blendMode;
+            made.push(layer);
+            continue;
+          }
+          if ((totalLeaves += 1) > MOST_LAYERS) throw new ToldFailure(`a file has at most ${MOST_LAYERS} layers here.`);
+          const [w, h] = size!, picture: Picture = { ...blankPicture(w, h, left, top), data: bytes!.data.slice(from, from += w * h * 4) };
           const layer = words ? addWords(doc, picture, name, words) : doc.add(picture, { name });
           if (opacity < 1) layer.opacity = opacity;
           if (blend !== 'normal') layer.blendMode = blend as typeof layer.blendMode;
           made.push(layer);
         }
         for (const { name, of } of sets) made.push(doc.group([...new Set(of)].map((id) => made[id]!), name));
-        const { notes } = doc.saveCopy('made.psd'), file = folder.results[0]!.bytes;
-        return Promise.resolve({ value: { bytes: file.byteLength, notes: [...notes] }, blocks: [file] });
-      } catch (error) { throw new ToldFailure((error as Error).message); }
+        if (undrawnNotes.length) {
+          for (const reason of undrawnNotes) doc.note(`The finished picture inside the file is not drawn, because ${reason}.`);
+        }
+        const { notes } = doc.saveCopy('made.psd');
+        let file = folder.results[0]!.bytes;
+        const parsed = splitPsd(file);
+        if (undrawnNotes.length || isMarkedOld(parsed)) {
+          file = withoutOldPicture(parsed);
+        }
+        return { value: { bytes: file.byteLength, notes: [...new Set(notes)] }, blocks: [file] };
+      } catch (error) { throw error instanceof ToldFailure ? error : new ToldFailure((error as Error).message); }
     },
     sizes: ({ bytes: size }) => (isWhole(size, 1, MOST_FILE) ? [size] : []),
   };
 };
 
-export const moreTools = (letters: DeskLetters, large: DeskLargeFill = largeFillHere): Readonly<Record<string, NamedTool>> => ({ recolor: recolorTool, match: matchTool, relight: relightTool, shadow: shadowTool, clear: clearTool(large), draw: drawTool(large), judge: judgeTool, text: textTool(letters), doc: docTool });
+export const moreTools = (letters: DeskLetters, large: DeskLargeFill = largeFillHere): Readonly<Record<string, NamedTool>> => ({ recolor: recolorTool, match: matchTool, relight: relightTool, shadow: shadowTool, clear: clearTool(large), draw: drawTool(large), judge: judgeTool, text: textTool(letters), doc: docTool(letters) });
