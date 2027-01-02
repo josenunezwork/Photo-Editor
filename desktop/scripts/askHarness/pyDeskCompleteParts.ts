@@ -155,7 +155,7 @@ function errorUsd(error: unknown, boundUsd: number): { readonly usd: number; rea
   if (error instanceof NotSent) return { usd: 0, wasSent: false };
   const rec = isRecord(error) ? error : null;
   if (rec?.isLost === true) {
-    const settled = typeof rec.usd === 'number' && rec.usd > 0 ? rec.usd : boundUsd;
+    const settled = typeof rec.usd === 'number' ? Math.max(rec.usd, boundUsd) : boundUsd;
     return { usd: settled, wasSent: true };
   }
   if (rec && typeof rec.usd === 'number') {

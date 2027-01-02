@@ -328,6 +328,55 @@ describe('completePartsTool consent, price/hold, shared purse, cap, state, perso
     expect(concPaint).not.toHaveBeenCalled();
   });
 
+  it('sends nothing before a yes, tells what it holds and passes neither cap nor count, over redos, lost answers and a writer that spends beside it', async () => {
+    let seed = 7;
+    const random = (): number => { seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648; return seed / 2_147_483_648; };
+    for (let wish = 0; wish < 60; wish += 1) {
+      const mostUsd = 0.5 + random() * 3.5, purse = new WishPurse(mostUsd), state = newCompletePartsGateState();
+      let yes = 0, told = 0, sent = 0, counted = 0, pictureUsd = 0, writerUsd = 0, saidNo = false;
+      const road: PictureRoad = {
+        purse, state, agreed: { pictures: 4, usd: mostUsd },
+        agree: (plan) => {
+          expect(saidNo).toBe(false);
+          const isYes = random() > 0.1;
+          if (isYes) { yes += plan.pictures; told = plan.mostUsd; } else saidNo = true;
+          return Promise.resolve(isYes);
+        },
+        paint: async (ask) => {
+          const bound = boundUsd(ask.part.width, ask.part.height, ask.words);
+          sent += 1;
+          expect(sent).toBeLessThanOrEqual(yes);
+          expect(bound).toBeLessThanOrEqual(told + 1e-9);
+          expect(mostUsd - purse.leftUsd - purse.spentUsd).toBeGreaterThanOrEqual(bound - 1e-6);
+          expect(purse.leftUsd).toBeGreaterThanOrEqual(-1e-6);
+          // The writer asks beside it, with what is left.
+          const held = Math.min(Math.max(0, purse.leftUsd), random() * 0.3), settle = held > 0 ? purse.hold(held) : null;
+          await Promise.resolve();
+          if (settle) { settle(held); writerUsd += held; }
+          const fate = random();
+          if (fate < 0.2) throw new NotSent('busy');
+          counted += 1;
+          if (fate < 0.4) { pictureUsd += bound; throw Object.assign(new NoAnswer('lost'), { isLost: true, usd: fate < 0.3 ? 0.07 : 0 }); }
+          if (fate < 0.5) { pictureUsd += bound; throw new TypeError('terminated'); }
+          const usd = random() * bound;
+          pictureUsd += usd;
+          return painted(64, 64, usd);
+        },
+      };
+      for (let redo = 1; redo <= 6; redo += 1) {
+        const hasGround = random() > 0.5, given = [picture(), ...(hasGround ? [picture()] : [])];
+        const ask = (): Promise<unknown> => completePartsTool(road)(callArgs({ attempt: redo, hasGround, groundWords: hasGround ? 'The ground.' : '' }), given)!.make(given, on);
+        await (random() > 0.7 ? Promise.all([ask(), ask()]) : ask());
+      }
+      expect(counted).toBeLessThanOrEqual(4);
+      expect(state.pictures).toBe(counted);
+      expect(state.heldUsd).toBeCloseTo(0, 5);
+      expect(state.spentUsd).toBeCloseTo(pictureUsd, 4);
+      expect(purse.spentUsd).toBeCloseTo(pictureUsd + writerUsd, 4);
+      expect(purse.spentUsd).toBeLessThanOrEqual(mostUsd + 1e-6);
+    }
+  });
+
   it('always asks at a terminal even with --yes, and requires --complete + --yes + --most when headless', async () => {
     const plan = buildCompletePartsPlan(['the black suitcase'], false, {});
     const said: string[] = [];

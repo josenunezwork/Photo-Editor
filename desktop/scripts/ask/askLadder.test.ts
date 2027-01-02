@@ -861,6 +861,8 @@ it.runIf(canTestDesk())('starts at Helium instead of Opus when Haiku cannot clas
     const { ladder } = runUnsure.rows.at(-1) as { ladder: string };
     const rec = JSON.parse(readFileSync(ladder, 'utf8')) as { start: { model: string; by: string }; steps: { model: string; end: string }[]; from: string | null };
     expect(rec.start).toMatchObject({ model: 'helium', by: 'unsure' });
+    // The yes was given to a sentence that names this case.
+    expect(runUnsure.said.join('\n')).toMatch(/Haiku cannot say, Helium is asked first.*Google/u);
     expect(rec.steps.map(({ model, end }) => `${model}:${end}`)).toEqual(['helium:done']);
     expect(rec.from).toBe('helium');
     expect(existsSync(join(desk, 'asked.txt'))).toBe(false);

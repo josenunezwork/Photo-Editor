@@ -85,7 +85,7 @@ export function ladderOf(
     to,
     cost: (mostUsd) => {
       const opening = first === null
-        ? 'Haiku says whether the wish is easy or hard; it begins an easy one itself, and Opus a hard one. A larger model goes on where that is not enough.'
+        ? `Haiku says whether the wish is easy or hard; it begins an easy one itself, and Opus a hard one. ${usesGoogle ? 'Where Haiku cannot say, Helium is asked first: your words and small pictures then go to Google.' : 'Where Haiku cannot say, Opus begins.'} A larger model goes on where that is not enough.`
         : first === 'opus' ? 'Opus begins.' : `${NAMES[first]} begins, and a larger model goes on where that is not enough.`;
       const leftOut = heliumLeftOut ? `Without a Google API key (${GOOGLE_KEY_PLACES}), Helium — the step between Haiku and Opus — is left out, and no other model takes its place.` : '';
       const money = isKeyed && usesGoogleKey
