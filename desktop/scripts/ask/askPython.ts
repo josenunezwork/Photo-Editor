@@ -21,6 +21,7 @@ import type { LadderRan } from '../pydesk/ladder';
 import { goInOneGo } from '../pydesk/oneGo';
 import { saidChanged, saidStayed, takeSaved } from '../pydesk/forPerson';
 import { handedBy, programText } from '../pydesk/ownProgram';
+import { LAYERED_FILE } from '../pydesk/layeredFile';
 import { copyWithoutNotes } from '../pydesk/photoWithoutNotes';
 import type { Unchecked } from '../pydesk/pyDesk';
 import type { AskModel } from '../pydesk/resultEye';
@@ -87,16 +88,16 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
     // What the app made readable holds no notes any more.
     if (path !== own) { photos.push(path); continue; }
     const copy = join(desk, 'given', basename(own));
-    if (!await copyWithoutNotes(path, copy).catch(leave)) withNotes.push(name);
+    if (!await copyWithoutNotes(path, copy).catch(leave)) withNotes.push(LAYERED_FILE.test(name) ? `the smart objects of ${name}` : name);
     photos.push(copy);
   }
-  if (!photos.length) leave(new Sentence(`None of the photos in ${given.folder} can be read.`));
+  if (!photos.length) leave(new Sentence(`None of the ${given.names.every((name) => LAYERED_FILE.test(name)) ? 'layered files' : 'photos'} in ${given.folder} can be read.`));
   // As the program and the questions know them: a list in Excel has become a CSV.
   words.push(...texts.map(({ path }) => ({ name: basename(path), text: readFileSync(path, 'utf8') })));
-  if (others.length) told.say(`Left out: ${others.join(', ')}. This takes photos, SVG drawings, and lists and other files of words up to ${MOST_WORDS_FILE / 1024} KB.`);
-  const logos = photos.filter((path) => DESK_TAKES.beside.test(path)).length, kinds = ([[photos.length - logos, 'photo'], [logos, 'SVG drawing']] as const).filter(([many]) => many > 0), counted = kinds.map(([many, what]) => countNoun(many, what)).join(' and '), shown = kinds.map(([many, what]) => `the ${what}${many === 1 ? '' : 's'}`).join(' and ');
+  if (others.length) told.say(`Left out: ${others.join(', ')}. This takes photos, SVG drawings, layered files (.psd, .psb), and lists and other files of words up to ${MOST_WORDS_FILE / 1024} KB.`);
+  const logos = photos.filter((path) => DESK_TAKES.beside.test(path)).length, layered = photos.filter((path) => LAYERED_FILE.test(path)).map((path) => oneLine(basename(path))), kinds = ([[photos.length - logos - layered.length, 'photo'], [layered.length, 'layered file'], [logos, 'SVG drawing']] as const).filter(([many]) => many > 0), counted = listed(kinds.map(([many, what]) => countNoun(many, what))), shown = listed(kinds.map(([many, what]) => `the ${what}${many === 1 ? '' : 's'}`));
   const placed = texts.filter((_, n) => namesPlace(words[n]!.text)).map(({ name }) => name), notes = withNotes.length ? ` Notes inside ${listed(withNotes)}, such as the place, the date or a name, cannot be taken out and can go along.` : '';
-  await agreed(`${counted}. This goes to ${to}: your words, the names of the files${texts.length ? `, what stands in ${listed(texts.map(({ name }) => name))}` : ''}, small pictures and close-ups of ${shown} and of what is made, and what the program reads in the files and reports back. What a photo file notes of the place, the date, names and the camera is taken out before.${notes} Paths of your folders are cut out of what the program reports where they are recognized; one that is written in an unusual way can go along.${namesPlace(asked.wish) ? ' Your words name a folder of this Mac; it goes as you wrote it.' : ''}${placed.length ? ` ${listed(placed)} ${placed.length === 1 ? 'names a folder of this Mac; it goes as it is' : 'name folders of this Mac; they go as they are'} written.` : ''}${isOverCommand ? ` ${addedBy('claude')!}` : ''} ${cost}${twice ? ` ${await twiceNotice()}` : ''}`, asked, terminal, told, !isOverCommand || signIn === 'plan').catch(leave);
+  await agreed(`${counted}. This goes to ${to}: your words, the names of the files${texts.length ? `, what stands in ${listed(texts.map(({ name }) => name))}` : ''}${layered.length ? `, the names of the layers in ${listed(layered)} and the words in them` : ''}, small pictures and close-ups of ${shown} and of what is made, and what the program reads in the files and reports back. What a photo${layered.length ? ' or a layered file' : ' file'} notes of the place, the date, names and the camera is taken out before.${notes} Paths of your folders are cut out of what the program reports where they are recognized; one that is written in an unusual way can go along.${namesPlace(asked.wish) ? ' Your words name a folder of this Mac; it goes as you wrote it.' : ''}${placed.length ? ` ${listed(placed)} ${placed.length === 1 ? 'names a folder of this Mac; it goes as it is' : 'name folders of this Mac; they go as they are'} written.` : ''}${isOverCommand ? ` ${addedBy('claude')!}` : ''} ${cost}${twice ? ` ${await twiceNotice()}` : ''}`, asked, terminal, told, !isOverCommand || signIn === 'plan').catch(leave);
 
   const release = await lockOut(out).catch(leave), late = AbortSignal.timeout(RUN_MS), laidIn = { photos, texts: texts.map(({ path }) => path) }, began = Date.now();
   try {

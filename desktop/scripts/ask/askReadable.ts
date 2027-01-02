@@ -13,11 +13,12 @@ import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 
 import { decodeSourceSrgb, sniffFormat, sniffHeic } from '../../../scripts/marketplaceBatch/decode';
 import { drawSvg } from '../askHarness/svgDrawing';
+import { LAYERED_FILE, whyNotLayered } from '../pydesk/layeredFile';
 import { whyShut } from './askFiles';
 import { readExcel } from './excelReading';
 
 /** What a wish at the desk takes as a photo, and lists that are not text. */
-export const DESK_TAKES = { photo: /\.(?:png|jpe?g|webp|tiff?|hei[cf]|svg)$/iu, said: 'JPEG, PNG, WebP, TIFF, HEIC or SVG file', /** Lies beside photos and is none of them. */ beside: /\.svg$/iu } as const, EXCEL = /\.xls[xm]?$/iu;
+export const DESK_TAKES = { photo: /\.(?:png|jpe?g|webp|tiff?|hei[cf]|svg|ps[db])$/iu, said: 'JPEG, PNG, WebP, TIFF, HEIC, SVG, PSD or PSB file', /** Lies beside photos and is none of them. */ beside: /\.svg$/iu } as const, EXCEL = /\.xls[xm]?$/iu;
 /** Raise it when the same file would be made into something else. */
 const MADE = 3, HEAD = 4096, EACH = 3, MOST_BYTES = 200_000_000;
 
@@ -72,6 +73,8 @@ export async function readableFiles(paths: readonly string[], kept: string, sign
     try {
       accessSync(from, constants.R_OK);
       const maker = makerOf(from);
+      const why = LAYERED_FILE.test(from) ? await whyNotLayered(from) : null;
+      if (why) throw new Unreadable(why);
       if (!maker) { files.push({ from, path: from }); continue; }
       if (statSync(from).size > MOST_BYTES) throw new Unreadable('it is larger than 200 MB.');
       const bytes = new Uint8Array(readFileSync(from)), home = join(kept, createHash('sha256').update(JSON.stringify([MADE, name, Intl.DateTimeFormat().resolvedOptions().locale])).update(bytes).digest('hex').slice(0, 24)), record = join(home, 'made.json');

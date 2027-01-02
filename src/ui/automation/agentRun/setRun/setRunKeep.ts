@@ -2,7 +2,7 @@
 import { keepsAtOnce, oneAfterAnother } from '@/lib/automation/askSet/sideBySide';
 import type { Pixels } from '@/lib/automation/askSet/types';
 import { findArchivedHeadVersion } from '@/lib/library/projectHeadRevert';
-import type { ProjectChange } from '@/lib/library/projectChangeUndo';
+import { addedPhotoMark } from '@/lib/library/projectChangeUndo';
 import { matchesProjectPhotoHead, projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { ProjectSnapshotHashScope } from '@/lib/library/projectDocuments';
@@ -72,11 +72,17 @@ async function keepOne(projectId: string, { file, picture, ref: sent }: ToKeep, 
 }
 
 /** Gives the name of the Keep, for Undo All. After each photo its way back is stored, so that a Keep that is cut off can be undone as far as it came. */
-export async function keepSet(projectId: string, all: readonly ToKeep[], words: string, signal: AbortSignal, tell: (one: KeptOne) => void, /** What else belongs to the same step, done after the photos: gives the step its last form. */ andThen: (change: ProjectChange | null) => Promise<ProjectChange | null> = change => Promise.resolve(change)): Promise<string | null> {
+export async function keepSet(projectId: string, all: readonly ToKeep[], words: string, signal: AbortSignal, tell: (one: KeptOne) => void, /** New photos that belong to the same step, put in after the others: each is handed to `add`. `most`: how many there are at the most, with those that were refused above. */ more?: { readonly most: number; readonly put: (add: (ref: LibraryDocumentRef) => void) => Promise<void> }): Promise<string | null> {
   const project = useLibraryStore.getState().projects.find((one) => one.id === projectId);
   if (!project) return null;
   const { keepStep: { beginAskSetKeepStep }, keepUndo: { tellAskProject, undoStoredAskSetKeepBatch }, keptBatches: { recordAskSetKeepBatch } } = askParts();
-  const actionId = createId('ask-set'), finish = beginAskSetKeepStep(projectId, actionId, undoStoredAskSetKeepBatch, words, andThen), release = useEditorStore.getState().hubOpen ? beginHubKeep() : null, kept: AskSetKeptPhoto[] = [];
+  const actionId = createId('ask-set'), finish = beginAskSetKeepStep(projectId, actionId, undoStoredAskSetKeepBatch, words), release = useEditorStore.getState().hubOpen ? beginHubKeep() : null, kept: AskSetKeptPhoto[] = [], of = more?.most ?? all.length;
+  const add = (one: AskSetKeptPhoto): void => {
+    kept.push(one);
+    recordAskSetKeepBatch({ actionId, projectId, projectCreatedAt: project.createdAt, entries: kept.flatMap(({ entry }) => (entry ? [entry] : [])) });
+    // Its Undo All hangs on this line, also after the app was closed in the middle.
+    tellAskProject({ projectId, projectCreatedAt: project.createdAt }, COPY.keptOf(kept.length, of), actionId);
+  };
   try {
     // Photos are read and stored side by side, but enter the project and its way back one at a time: a Keep that is cut off never leaves more than one photo without the other.
     const stored: ProjectSnapshotHashScope = {}, turns = oneAfterAnother();
@@ -87,10 +93,7 @@ export async function keepSet(projectId: string, all: readonly ToKeep[], words: 
       try {
         const done = await keepOne(projectId, one, { stored, turn });
         if (typeof done === 'string') { tell({ tileId: one.tileId, refused: done }); continue; }
-        kept.push({ refId: one.ref.id, title: one.ref.title, entry: done.entry });
-        recordAskSetKeepBatch({ actionId, projectId, projectCreatedAt: project.createdAt, entries: kept.flatMap(({ entry }) => (entry ? [entry] : [])) });
-        // Its Undo All hangs on this line, also after the app was closed in the middle.
-        tellAskProject({ projectId, projectCreatedAt: project.createdAt }, COPY.keptOf(kept.length, all.length), actionId);
+        add({ refId: one.ref.id, title: one.ref.title, entry: done.entry });
         tell({ tileId: one.tileId, tile: done.saved.source.kind === 'snapshot' ? done.saved.source.tileDocumentId : '' });
       } catch (error) {
         tell({ tileId: one.tileId, refused: error instanceof StorageFullError ? error.message : COPY.failed });
@@ -99,6 +102,7 @@ export async function keepSet(projectId: string, all: readonly ToKeep[], words: 
     } };
     await Promise.all(Array.from({ length: Math.min(all.length, keepsAtOnce(navigator.hardwareConcurrency || 1)) }, keepNext));
     if (kept.length) await followProjectPhotos(projectId, new Set(kept.map(({ refId }) => refId)));
+    await more?.put((ref) => { if (ref.source.kind === 'snapshot') add({ refId: ref.id, title: ref.title, entry: { refId: ref.id, title: ref.title, keptTileDocumentId: ref.source.tileDocumentId, kind: 'added', addedMark: addedPhotoMark(ref) } }); });
     return kept.length ? actionId : null;
   } finally { try { await finish(kept); } finally { release?.(); } }
 }

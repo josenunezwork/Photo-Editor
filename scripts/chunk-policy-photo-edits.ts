@@ -152,6 +152,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // The new Ask's setting and its first card, only in the Mac app: Preferences, the bar and a set's card share them.
   'menu-rare-new-ask': [
+    'src/lib/automation/askFace/whichAsk.ts',
+    'src/lib/automation/provider/whatCommandsAdd.ts',
     'src/ui/canvas/ask-face-lazy/NewAskCard.tsx',
     'src/ui/canvas/ask-face-lazy/newAskSetting.ts',
     'src/ui/dialogs/accounts/NewAskPreference.tsx',
@@ -168,6 +170,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/program/programLook.ts',
     'src/lib/automation/program/writeProgram.ts',
     'src/lib/automation/program/writerGears.ts',
+    'src/lib/automation/programBox/emptyLayers.ts',
+    'src/lib/automation/programBox/helperFiles.ts',
     'src/lib/automation/programBox/leftOver.ts',
     'src/ui/automation/agentRun/creative/partner/AskProgramDoor.tsx',
     'src/ui/canvas/ask-face-lazy/AskFace.tsx',

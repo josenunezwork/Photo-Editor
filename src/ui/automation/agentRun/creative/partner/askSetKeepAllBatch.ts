@@ -109,7 +109,10 @@ export interface StoredAskSetKeepEntry {
   readonly refId: string;
   readonly title: string;
   readonly keptTileDocumentId: string;
-  readonly kind: 'version' | 'handle' | 'folder';
+  /** `added`: a new photo that the Keep put into the project; Undo takes it out again. */
+  readonly kind: 'version' | 'handle' | 'folder' | 'added';
+  /** Of a new photo: how it arrived (`addedPhotoMark`). One that is another by now stays. */
+  readonly addedMark?: string;
   readonly archivedVersionId?: string;
   readonly beforeImportedSnapshot?: LibraryDocumentRef['importedSnapshot'];
   readonly folder?: { readonly grantId: string; readonly path: string };
@@ -184,7 +187,8 @@ function isFidelity(value: unknown): value is SnapshotFidelity {
 function sanitizeEntry(raw: unknown): StoredAskSetKeepEntry | null {
   if (!isRecord(raw)) return null;
   if (typeof raw.refId !== 'string' || typeof raw.title !== 'string' || typeof raw.keptTileDocumentId !== 'string') return null;
-  if (raw.kind !== 'version' && raw.kind !== 'handle' && raw.kind !== 'folder') return null;
+  if (raw.kind !== 'version' && raw.kind !== 'handle' && raw.kind !== 'folder' && raw.kind !== 'added') return null;
+  if (raw.kind === 'added' && typeof raw.addedMark !== 'string') return null;
   if (raw.kind === 'version' && typeof raw.archivedVersionId !== 'string') return null;
   let folder: { readonly grantId: string; readonly path: string } | undefined;
   if (raw.kind === 'folder') {
@@ -213,6 +217,7 @@ function sanitizeEntry(raw: unknown): StoredAskSetKeepEntry | null {
     title: raw.title.slice(0, 260),
     keptTileDocumentId: raw.keptTileDocumentId.slice(0, 160),
     kind: raw.kind,
+    ...(typeof raw.addedMark === 'string' ? { addedMark: raw.addedMark } : {}),
     ...(typeof raw.archivedVersionId === 'string' ? { archivedVersionId: raw.archivedVersionId.slice(0, 160) } : {}),
     ...(beforeImportedSnapshot ? { beforeImportedSnapshot } : {}),
     ...(folder ? { folder } : {}),

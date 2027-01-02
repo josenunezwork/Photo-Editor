@@ -14,6 +14,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Layered files in `ask -- python` (2027-01-01)
+- `python` takes the layered files (.psd, .psb) that you give it, alone or in a folder. Your Claude sees the finished picture and a list of the layers before it writes, and two groups of one name can be told apart. Your file is never changed.
+
 ### Ask asks less often (2027-01-01)
 - Ask no longer has a program written again only because its looks are used up.
 
