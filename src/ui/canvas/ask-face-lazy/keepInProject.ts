@@ -2,6 +2,7 @@
 import { namesOf } from '@/lib/automation/programBox/manyNames';
 import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
+import { matchesProjectPhotoHead, projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -41,37 +42,51 @@ async function pixelsOf({ bytes, height, packed, width }: PictureResult): Promis
 
 interface Kept { readonly made: string; readonly photo: LibraryDocumentRef | null; readonly how: KeptPicture; /** It is not kept any more. */ readonly back: () => void }
 /** One press of Keep, and its step in the project's Undo. */
-interface Press { step: ProjectChange | null; pictures: Kept[] }
+interface Press { readonly projectId: string; step: ProjectChange | null; pictures: Kept[] }
 function stands({ step }: Press, { how, photo }: Kept): boolean {
   if (!step) return true;
   // A step can go back photo by photo, and an Undo can leave some where they are.
   const still = how.is === 'version' ? step.kept?.still?.() : undefined;
   return still && !(still instanceof Promise) ? still.includes(photo!.id) : !projectChangeUndone(step);
 }
+const whose = (one: Kept): unknown => (one.how.is === 'version' ? one.photo!.id : one);
+const photoNow = (projectId: string, id: string): LibraryDocumentRef | undefined => useLibraryStore.getState().projects.find(one => one.id === projectId)?.documents.find(one => one.id === id);
 const stepsOf = (projectId: string): readonly ProjectChange[] => { const project = useLibraryStore.getState().projects.find(({ id }) => id === projectId); return project ? projectChangesNewestFirst(projectId, project.createdAt) : []; };
 
 /** Where each lies by now, across every press of Keep. What the project's Undo takes back is out of it again. */
 export class WentWhere {
   private readonly presses: Press[] = [];
   private readonly files: string[] = [];
+  /** Each photo as our own Keeps left it. */
+  private readonly own = new Map<string, LibraryDocumentRef[]>();
+  /** With its photo as it lies there now, where that is our own doing: a version we made is no change of theirs. Any other head stays a change. */
+  asWeLeftIt(projectId: string, made: MadePicture): MadePicture {
+    const { of } = made, now = of && photoNow(projectId, of.ref.id), head = now && projectPhotoHead(now), ours = of && head ? this.own.get(of.ref.id)?.find(ref => matchesProjectPhotoHead(ref, { tileDocumentId: head.tileDocumentId })) : undefined;
+    return of && ours ? { ...made, of: { ...of, ref: ours } } : made;
+  }
   /** A press of Keep: `keep` puts its pictures into the project and tells of each by `picture`. */
   async press(projectId: string, keep: () => Promise<void>): Promise<void> {
-    const before = stepsOf(projectId), press: Press = { step: null, pictures: [] };
+    const before = stepsOf(projectId), press: Press = { projectId, step: null, pictures: [] };
     this.presses.push(press);
     // One that breaks off has its step, too.
     try { await keep(); } finally { press.step = stepsOf(projectId).find(one => !before.includes(one) && (one.kept !== undefined || one.field === 'added')) ?? null; }
   }
-  picture({ of, title }: MadePicture, how: KeptPicture, back: () => void): void { this.presses.at(-1)!.pictures.push({ made: title, photo: of?.ref ?? null, how, back }); }
+  /** Told right after it was saved: what lies there now is ours. */
+  picture({ of, title }: MadePicture, how: KeptPicture, back: () => void): void {
+    const press = this.presses.at(-1)!, now = how.is === 'version' && of ? photoNow(press.projectId, of.ref.id) : undefined;
+    if (now) this.own.set(now.id, [...this.own.get(now.id) ?? [], now]);
+    press.pictures.push({ made: title, photo: of?.ref ?? null, how, back });
+  }
   file({ name }: ProgramBoxResult): void { this.files.push(last(name)); }
-  /** Lets go of all that was taken back since, and says how many that were. */
-  takenBack(): number {
-    let count = 0;
-    for (const press of this.presses) press.pictures = press.pictures.filter((one) => { const isHere = stands(press, one); if (!isHere) { count += 1; one.back(); } return isHere; });
-    return count;
+  /** Lets go of all that was taken back since, and names them: a photo that was kept twice is one. */
+  takenBack(): readonly unknown[] {
+    const back: unknown[] = [];
+    for (const press of this.presses) press.pictures = press.pictures.filter((one) => { const isHere = stands(press, one); if (!isHere) { back.push(whose(one)); one.back(); } return isHere; });
+    return back;
   }
   /** Empty while nothing is kept. */
   get words(): string {
-    const { files } = this, presses = this.presses.filter(one => one.pictures.length > 0), pictures = presses.flatMap(one => one.pictures), versions = pictures.filter(({ how }) => how.is === 'version').map(({ photo }) => photo!.title), own = pictures.filter(({ how }) => how.is === 'photo' && !how.why).map(({ made }) => made);
+    const { files } = this, presses = this.presses.filter(one => one.pictures.length > 0), pictures = presses.flatMap(one => one.pictures), versions = [...new Map(pictures.filter(({ how }) => how.is === 'version').map(({ photo }) => [photo!.id, photo!.title])).values()], own = pictures.filter(({ how }) => how.is === 'photo' && !how.why).map(({ made }) => made);
     const beside = pictures.flatMap(({ how, made, photo }) => (how.is === 'photo' && how.why && photo ? [COPY.beside(photo.title, COPY.why[how.why], made)] : []));
     return [...(versions.length ? [COPY.versions(versions)] : []), ...(own.length ? [COPY.photos(own)] : []), ...beside, ...(files.length ? [COPY.downloads(files)] : []), ...(presses.length ? [COPY.undo(presses.length)] : [])].join(' ');
   }

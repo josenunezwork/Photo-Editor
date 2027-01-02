@@ -47,12 +47,12 @@ it('two Keeps are two steps of Undo: each one taken back is unkept again, the ne
   // Kept again it is one step, and told of once.
   await keep('a', 'b', 'c');
   expect(went.now.words).toMatch(/^3 photos .* One Undo /u);
-  expect(went.now.takenBack()).toBe(0);
+  expect(went.now.takenBack()).toEqual([]);
 });
 
 it('a step that only the limit dropped was not taken back: its photos stay kept', async () => {
   begin();
   await keep('a');
   clearProjectChanges();
-  expect([went.now.takenBack(), unkept]).toEqual([0, []]);
+  expect([went.now.takenBack(), unkept]).toEqual([[], []]);
 });

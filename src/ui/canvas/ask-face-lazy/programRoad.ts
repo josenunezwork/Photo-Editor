@@ -203,16 +203,16 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   /** Until the bar is closed. */
   const closed = new AbortController(), went = new WentWhere();
   /** Since the last Keep. */
-  let undone = 0, isFollowing = false;
+  let undone = new Set<unknown>(), isFollowing = false;
   /** What the project's Undo takes back while this still lies there is made and not kept again. */
   const hearBack = (): void => {
-    const count = went.takenBack();
-    undone += count;
-    if (count > 0 && last) send({ kind: 'did anew', lines: [COPY.takenBack(undone), ...(went.words ? [went.words] : [])], keeps: keepsOf(last) });
+    const back = went.takenBack();
+    for (const one of back) undone.add(one);
+    if (back.length > 0 && last) send({ kind: 'did anew', lines: [COPY.takenBack(undone.size), ...(went.words ? [went.words] : [])], keeps: keepsOf(last) });
   };
   const followUndo = (): void => {
     hearBack();
-    undone = 0;
+    undone = new Set();
     if (isFollowing) return;
     isFollowing = true;
     closed.signal.addEventListener('abort', hearOfUndo(hearBack), { once: true });
@@ -608,13 +608,15 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       const wanted = one.results.filter((result, at) => result.kind !== 'layer' && !leaveOut.includes(names[at] ?? result.name) && !undecided.includes(names[at] ?? result.name)), project = projectOf(one.over), pictures = project ? picturesFor(one.results, names, one.over!) : null, inProject = wanted.filter(result => pictures?.has(result) && !one.saved.has(result)), open = wanted.filter(result => !pictures?.has(result) && !one.saved.has(result));
       try {
         followUndo();
-        if (project && pictures && inProject.length > 0) await went.press(project.projectId, () => project.keep(project.projectId, inProject.map((result) => { const made = pictures.get(result)!; return { ...made, picture: () => { onTheWay = unsavedFile(one, result); return made.picture(); } }; }), wish.words, closed.signal,
+        if (project && pictures && inProject.length > 0) await went.press(project.projectId, () => project.keep(project.projectId, inProject.map((result) => { const made = went.asWeLeftIt(project.projectId, pictures.get(result)!); return { ...made, picture: () => { onTheWay = unsavedFile(one, result); return made.picture(); } }; }), wish.words, closed.signal,
           (at) => { onStep(PROGRAM_BOX_COPY.saving(at, inProject.length)); }, (at, how) => { const result = inProject[at]!; onTheWay = null; one.saved.add(result); went.picture(pictures.get(result)!, how, () => { one.saved.delete(result); }); }));
         await saveResults(open, name => given.get(name), (at) => { onTheWay = unsavedFile(one, open[at]!); onStep(PROGRAM_BOX_COPY.saving(at, open.length)); }, (result) => { one.saved.add(result); if (project) went.file(result); }, () => closed.signal.aborted);
       } catch (error) {
         if (closed.signal.aborted && onTheWay) leaveBehindToo([onTheWay]);
         const why = error instanceof Error ? error.message : PROGRAM_BOX_COPY.notSaved, missing = wanted.filter(result => !one.saved.has(result)).length;
-        if (project) return [why, went.words].filter(Boolean).join(' ');
+        // What came through is kept, and the number on Keep is that of the others.
+        if (missing < wanted.length && !closed.signal.aborted) send({ kind: 'did anew', lines: project && went.words ? [went.words] : didOf(one, []).lines, keeps: keepsOf(one) });
+        if (project) return why;
         return [why, ...(one.isLaid ? [PROGRAM_BOX_COPY.keptButFiles(missing)] : missing < wanted.length ? [PROGRAM_BOX_COPY.savedSome(wanted.length - missing, wanted.length)] : [])].join(' ');
       } finally { onTheWay = null; }
       // While something waits, a photo they left out can still be taken back. After the last Keep, left out on purpose is not left behind.
