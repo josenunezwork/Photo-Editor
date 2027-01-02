@@ -181,7 +181,8 @@ it.runIf(canTestDesk())('stops on a Google safety block as writer or looker with
     const haikuDeps: KeyDeps = { address: 'http://127.0.0.1:9', fetch: costly(askedClaude, sent, 1000), lanes: new Lanes(), wait: () => Promise.resolve() };
     const lookerSafetyDeps: KeyDeps = {
       address: 'http://127.0.0.1:9', lanes: new Lanes(), wait: () => Promise.resolve(),
-      fetch: () => {
+      fetch: (url) => {
+        if (String(url).endsWith(':countTokens')) return Promise.resolve(Response.json({ totalTokens: 500 }));
         googleCalls += 1;
         if (mode === 'one' && googleCalls === 1) return Promise.resolve(Response.json({ candidates: [{ content: { role: 'model', parts: [{ text: DOUBT }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 500, candidatesTokenCount: 50, totalTokenCount: 550 } }));
         return Promise.resolve(Response.json({ candidates: [{ content: { role: 'model', parts: [{ text: 'blocked' }] }, finishReason: 'SAFETY' }], usageMetadata: { promptTokenCount: 500, candidatesTokenCount: 10, totalTokenCount: 510 } }));
