@@ -16,6 +16,8 @@ export const ASK_REFERENCE_DROP_COPY = Object.freeze({
    * image, and lists it unticked, so the line says "can".
    */
   sent: 'Can go to the image engine after you confirm',
+  /** The pill's second line when the line under the box has said that the image goes with the press. */
+  goes: 'Goes with your words when you send',
   /**
    * In the box, beside Add Image: its words mean an image and none is added. The words stay, and nothing went anywhere.
    * They can still have meant the open photo, so the line names the other way on too.
