@@ -128,9 +128,12 @@ it('goes on quietly where one photo of many has nothing to take away', async () 
 
 it('refuses layers of which nobody would see anything, and keeps an empty one that was asked for', async () => {
   const add = (how: string): Promise<ProgramBoxOutcome> => ran(`const doc = await openFile(); ${how}; doc.saveCopy(); answer({say: 'Done.', did: 'done'});`), clear = "fill(9, 9, 'transparent')";
-  await expect(add(`doc.add(${clear}, {name: 'Soft shadow'})`)).rejects.toThrow(/“Soft shadow” is empty/u);
-  await expect(add(`doc.add(fill(9, 9, '#000000'), {name: 'Dot'}).setPicture(${clear})`)).rejects.toThrow(/“Dot”/u);
-  await expect(add("doc.add(fill(9, 9, '#000000'), {name: 'Dot', left: 5000})")).rejects.toThrow(/“Dot”/u);
+  for (const how of [`doc.add(${clear}, {name: 'Dot'})`, `doc.add(fill(9, 9, '#000000'), {name: 'Dot'}).setPicture(${clear})`, "doc.add(fill(9, 9, '#000000'), {name: 'Dot', left: 5000})"]) {
+    const outcome = await add(how);
+    expect(() => withoutEmpty(outcome, '', false)).toThrow(expect.objectContaining({ detail: expect.stringContaining('“Dot”') as unknown }));
+    // Its picture is not drawn yet: the program goes on to its next step.
+    expect(() => withoutEmpty(outcome, 'a dot', true, true)).not.toThrow();
+  }
   const asked = await add(`doc.add(${clear}, {name: 'Layer', empty: true}).name = 'Retouch'`);
   expect([layers(asked), asked.answer!.missing]).toEqual([['Retouch'], undefined]);
   // First laid, then painted.

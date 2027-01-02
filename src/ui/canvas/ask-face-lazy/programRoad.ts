@@ -20,6 +20,7 @@ import { SIGN_IN_COPY, unlessPlan } from '@/lib/automation/askWay/signIn';
 import { gearOf } from '@/lib/automation/program/writerGears';
 import { withoutEmpty } from '@/lib/automation/programBox/emptyLayers';
 import { withoutHelpers } from '@/lib/automation/programBox/helperFiles';
+import { isStandInAnswer } from '@/lib/automation/programBox/keptShelf';
 import { isList, namesOf, sourcesOf } from '@/lib/automation/programBox/manyNames';
 import { isFull, ProgramBoxError, type BoxStart, type Front, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxPort, ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
@@ -398,10 +399,12 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       if (!over && (!photos?.flat || document!.layers.length > 1)) await inFront();
       was.program = text;
       const mayMend = isWish && ran.add(text).size < PROGRAMS_FOR_A_WISH && (emptyIn ?? text) === text;
-      // With the photo tools a run may have been handed stand-ins: only what the road calls finished is.
-      try { const wished = [wish.words, ...said.map(one => one.said)].join('\n'), outcome = withoutHelpers(await runProgramOver({ port, program: text, front, leftOpen, over, document, record: was.record, ...(over ? {} : { inFront }), finished: tools ? new FinishedFiles() : was.finished, live: () => (signal.aborted ? null : says), isWish, signal, photos: tools ? { tools, flat: photos?.flat ?? null, ...(photos?.beside ? { beside: photos.beside.name } : {}), photo: desk!.photo, ...(kept ? { desk: kept } : {}) } : null }), wished, [...(over ?? []).map(({ name }) => name), ...(document ? [document.name] : [])]);
-        if (mayMend && outcome.answer?.missing) emptyIn = text;
-        const settled = withoutEmpty(outcome, wished, mayMend); says.ran(settled); return settled; } catch (error) { says.ran(null); throw error; }
+      // With the photo tools a run may have been handed stand-ins: only what the road calls finished is. What is made of one may well be empty, and no writer can mend that.
+      let standsIn = false;
+      const seenTools = tools && { ...tools, answer: async (...asked: Parameters<ProgramBoxTools['answer']>) => { const given = await tools.answer(...asked); standsIn ||= isStandInAnswer(given); return given; } };
+      try { const wished = [wish.words, ...said.map(one => one.said)].join('\n'), outcome = withoutHelpers(await runProgramOver({ port, program: text, front, leftOpen, over, document, record: was.record, ...(over ? {} : { inFront }), finished: tools ? new FinishedFiles() : was.finished, live: () => (signal.aborted ? null : says), isWish, signal, photos: seenTools ? { tools: seenTools, flat: photos?.flat ?? null, ...(photos?.beside ? { beside: photos.beside.name } : {}), photo: desk!.photo, ...(kept ? { desk: kept } : {}) } : null }), wished, [...(over ?? []).map(({ name }) => name), ...(document ? [document.name] : [])]);
+        if (mayMend && !standsIn && outcome.answer?.missing) emptyIn = text;
+        const settled = withoutEmpty(outcome, wished, mayMend, standsIn); says.ran(settled); return settled; } catch (error) { says.ran(null); throw error; }
     };
     try {
       if (isWish && !ai && !byKey) throw new WriterError('failed');
