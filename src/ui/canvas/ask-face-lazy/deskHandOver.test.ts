@@ -129,6 +129,14 @@ it('a photo that was closed gets nothing: the result is a file', async () => {
   expect([kept.commit.mock.calls.length, kept.saved]).toMatchObject([0, [{ kind: 'file', name: 'cup.png', bytes: files.get('cup.png') }]]);
 });
 
+it('what was kept is not offered or saved again, and throwing away the rest leaves it alone', async () => {
+  await handIn();
+  open(null);
+  const laid = await over.lay(ID, [file(painted()), file(painted(), WIDE, HIGH, 'tag.png')], signal(), onChange);
+  expect([laid.keeps, await laid.keep(['tag.png']), laid.keeps]).toEqual([['cup.png', 'tag.png'], null, ['tag.png']]);
+  expect([await laid.keep([]), laid.keeps, kept.saved.map((one) => (one as { readonly name: string }).name)]).toEqual([null, [], ['cup.png', 'tag.png']]);
+});
+
 it('what is stopped while it is laid, or thrown away, lets its pixels go and keeps nothing', async () => {
   const before = await handIn(), stop = new AbortController(), laying = over.lay(ID, [file(painted())], stop.signal, onChange);
   stop.abort(new Error('Stopped.'));

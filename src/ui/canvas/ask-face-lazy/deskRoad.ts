@@ -62,6 +62,7 @@ const COPY = {
   noHandOver: 'This way of working cannot take your photos yet.', noClaude: 'This way of working needs Claude. Look at “How Ask runs” under Power in Preferences.', stillAtWork: 'Ask is still at work on what you asked before.', notThis: 'Ask does not do this to a picture of a person.',
   notBegun: 'The work could not begin. Nothing was sent. Try again in a moment.', notGiven: 'Your photo could not be handed over. Nothing was sent.', goesOn: 'It goes on where it was', stops: 'Stopping', notStopped: 'It could not be stopped. Press Stop again.', nothingSent: 'Stopped. Nothing was sent.',
   early: 'Stopped.', best: (says: string) => `${says}, so this is the best result so far.`, limit: (says: string) => `It reached a limit and was stopped early${says === '' ? '' : `: ${says}`}.`, trouble: 'It broke off before its end.', unread: 'It is over, and this version of the app cannot read how it ended.', unchanged: (isFiles: boolean) => (isFiles ? 'Your originals have not changed.' : 'Your photo has not changed.'), stays: 'What was made until then is still there.', unchecked: 'It broke off before its end, so nobody has checked this.', couldNotGoOn: (why: string) => `Claude could not go on. ${why}`, finishedBefore: (count: number) => `${countNoun(count, 'picture')} ${count === 1 ? 'was' : 'were'} finished until then, and nobody has checked ${count === 1 ? 'it' : 'them'}.`,
+  keptSome: (kept: number, left: number) => `${String(kept)} ${kept === 1 ? 'is' : 'are'} kept. ${left === 1 ? 'One is' : `${String(left)} are`} still to look at.`,
   silent: 'The work does not answer. It may still be running: open Ask again in a moment to see it.', gone: 'This work is no longer there. Ask again.', fromBefore: 'This was asked before the window closed. Press Try Again and say all of it once more.', nothingToKeep: 'There is nothing to keep yet.', brings: 'Bringing it to your photo', notBrought: 'The result could not be brought to your photo.', stillThere: 'It is still there, and to fetch it again costs nothing.', notThere: 'It is no longer there.', whileAway: 'What you asked before came to its end while Ask was closed.',
   noRoom: (needs: string, free: string) => `This Mac’s disk has too little room for work on this photo: that needs about ${needs}, and ${free} are free. Make room, then open Ask again.`, lastAgain: 'This is the result from before.',
   before: (count: number) => `${countNoun(count, 'answer')} came before that.`, doing: (title: string) => `Working on “${unended(title)}”`, checks: 'Claude checks', quotes: (says: string, why: string) => `${says}: “${unended(why)}”`, /** The order of the ladder, as the app keeps it (scripts/deskHost/whoAnswers.ts). */ who: { plan: 'Claude Sonnet does the work and looks at the result. Claude Opus goes on only where that is not enough.', other: 'Claude Sonnet does the work and looks at the result.' }, money: (usd: number) => `${moneyText(usd)} so far`, answers: (count: number) => `${countNoun(count, 'answer')} so far`, better: 'The second try is better and takes the place of the first', notBetter: 'The second try was no better, so the first one stays',
@@ -232,6 +233,8 @@ const newJobId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(
 export const pause = (ms: number, signal: AbortSignal): Promise<void> => new Promise((done) => { const end = (): void => { clearTimeout(timer); signal.removeEventListener('abort', end); done(); }, timer = setTimeout(end, ms); signal.addEventListener('abort', end, { once: true }); });
 /** Jobs that a card of this window follows, or that ended or were thrown away here: none of them is picked up. */
 const inHand = new Set<string>();
+/** Files that were kept of a job while others of it still waited: its next card does not offer them again. */
+const keptOf = new Map<string, readonly (string | null)[]>();
 
 /** `there`: a job that runs already. */
 type Work = { readonly there: string; readonly handOver: DeskHandOver | null; /** It could not be stopped when somebody wanted to. */ readonly isUnstopped?: boolean; /** It came to its end, or broke off for good, while no window followed it. */ readonly isOver?: boolean } | { readonly words: string; readonly given: DeskGiven; readonly isFiles: boolean; readonly way: AskWay; readonly pays: Pays; readonly handOver: DeskHandOver };
@@ -283,7 +286,7 @@ export function deskRun(desk: PlatformDeskSection, work: Work, toCard: (event: A
     let laid: DeskLaid | null = null, isGone = false;
     job.brought = row; job.rows.brings(row.at === 0);
     const did = (): ReturnType<Job['rows']['didOf']> => job.rows.didOf(row, laid);
-    laid = await handOver.lay(job.id, row.files, job.halt.signal, () => { if (laid && result?.laid === laid && now?.isOver) { const { keeps, lines, short } = did(); toCard({ kind: 'did anew', lines, ...(short ? { short } : {}), keeps: keeps ?? [] }); } }).catch((error: unknown) => { isGone = error instanceof NoLongerThere; return null; });
+    laid = await handOver.lay(job.id, row.files.filter(({ name }) => !keptOf.get(job.id)?.includes(name)), job.halt.signal, () => { if (laid && result?.laid === laid && now?.isOver) { const { keeps, lines, short } = did(); toCard({ kind: 'did anew', lines, ...(short ? { short } : {}), keeps: keeps ?? [] }); } }).catch((error: unknown) => { isGone = error instanceof NoLongerThere; return null; });
     if (job.isOver) { laid?.drop(); return; }
     if (!laid) { tellEnd(job, isGone ? null : row, () => { job.rows.lost(isGone); }); return; }
     const mine = laid;
@@ -409,12 +412,16 @@ export function deskRun(desk: PlatformDeskSection, work: Work, toCard: (event: A
     },
     before(shows) { result?.laid.show(!shows); },
     look: edge => result?.laid.look?.(edge) ?? null,
-    async keep(leaveOut) {
+    async keep(leaveOut, _onStep, undecided = []) {
       const one = result;
       if (!one) return COPY.nothingToKeep;
-      const refusal = await one.laid.keep(leaveOut);
-      if (refusal === null && result === one) { result = null; clear(true); }
-      return refusal;
+      const waits = one.laid.keeps.filter((name) => name !== null && undecided.includes(name)).length, sure = one.laid.keeps.filter((name) => name === null || !(undecided.includes(name) || leaveOut.includes(name)));
+      const refusal = await one.laid.keep([...leaveOut, ...undecided]);
+      if (refusal !== null || result !== one) return refusal;
+      // The desk clears a job as a whole, so it keeps this one until nothing of it waits any more.
+      if (waits > 0) { keptOf.set(one.id, [...keptOf.get(one.id) ?? [], ...sure]); toCard({ kind: 'did anew', lines: [COPY.keptSome(sure.length, waits)], keeps: one.laid.keeps }); return { went: '', waits }; }
+      keptOf.delete(one.id); result = null; clear(true);
+      return null;
     },
     drop() {
       const job = now;
@@ -505,19 +512,33 @@ async function pickUp(desk: PlatformDeskSection, id: string, handOver: DeskHandO
   return true;
 }
 
-export function deskRoad(handOver: DeskHandOver | null): AskRoad {
-  let seen: Omit<Extract<Work, { readonly words: string }>, 'words'> | null = null;
+export interface DeskRoad extends AskRoad {
+  /** Puts up what the desk still has of an earlier wish and no card follows, and says so; null where there is nothing. `sends` does it too, and takes over what was asked of the desk here. */
+  left(): Promise<AskCannot | null>;
+}
+export function deskRoad(handOver: DeskHandOver | null): DeskRoad {
+  let seen: Omit<Extract<Work, { readonly words: string }>, 'words'> | null = null, /** Asked by `left`, for the `sends` right behind it. */ asked: Awaited<ReturnType<typeof statusOf>> | null = null;
+  const statusOf = async () => getPlatformHost().desk?.status({}).catch(() => null);
+  const left = async (): Promise<AskCannot | null> => {
+    const { desk } = getPlatformHost();
+    asked = await statusOf() ?? null;
+    if (!desk || !asked?.ok) return null;
+    const { brokeOff = [], jobs, over = [] } = asked.value;
+    for (const one of [...jobs, ...over, ...brokeOff.filter(({ goesOn }) => !goesOn)]) {
+      const isOver = !('state' in one);
+      if (one.is === 'wish' && await pickUp(desk, one.id, handOver, { isOver })) { asked = null; return { cannot: isOver ? COPY.whileAway : COPY.stillAtWork }; }
+    }
+    return null;
+  };
   return {
+    left,
     async sends(files, signal, added = null): Promise<AskSends | AskCannot | null> {
       seen = null;
-      const { ai, desk } = getPlatformHost(), status = await desk?.status({}).catch(() => null);
+      const there = asked ? null : await left(), { ai, desk } = getPlatformHost(), status = asked;
+      asked = null;
       if (!desk || signal.aborted) return null;
+      if (there) return there;
       if (!status?.ok) return { cannot: LACKS.host };
-      const { brokeOff = [], jobs, over = [] } = status.value;
-      for (const one of [...jobs, ...over, ...brokeOff.filter(({ goesOn }) => !goesOn)]) {
-        const isOver = !('state' in one);
-        if (one.is === 'wish' && await pickUp(desk, one.id, handOver, { isOver })) return { cannot: isOver ? COPY.whileAway : COPY.stillAtWork };
-      }
       if (status.value.lacks !== null) return { cannot: LACKS[status.value.lacks] };
       if (!handOver) return { cannot: COPY.noHandOver };
       const writer = (await programWriters(ai)).find((one) => one.id === 'claude' || isByKey(one));
