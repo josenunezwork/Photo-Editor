@@ -206,5 +206,62 @@ class Files(unittest.TestCase):
                 cg.save(*given)
 
 
+class StripMix(unittest.TestCase):
+    def test_lay_and_shadow_strips_match_whole_frame_to_the_byte(self):
+        import cv2
+        from cg import laying, shadows
+
+        def whole_mixed(thing, ground):
+            through = 1 - thing[..., 3:]
+            ground_covers = ground[..., 3:] * through
+            covers = thing[..., 3:] + ground_covers
+            colors = (thing[..., :3] + ground[..., :3] * ground_covers) / np.maximum(covers, 1e-6)
+            return np.rint(np.clip(np.dstack([colors, covers]), 0, 1) * 255).astype(np.uint8)
+
+        rng = np.random.default_rng(17)
+        h, w = laying.STRIP + 37, 90
+        for opaque in (True, False):
+            ground = rng.integers(0, 256, (h, w, 4), np.uint8)
+            if opaque:
+                ground[..., 3] = 255
+            cut = rng.integers(0, 256, (h, w, 4), np.uint8)
+            cut[:12, :, 3] = 0
+            cut[-12:, :, 3] = 0
+            cut[:, :8, 3] = 0
+            cut[:, -8:, 3] = 0
+            # Whole-frame reference for scale=1 and scale=0.75
+            left, top, wide, high = cv2.boundingRect((cut[..., 3] > 0).astype(np.uint8))
+            box = cg.edges.box_of(cut[..., 3] / np.float32(255))
+            for scale, at in ((1, None), (1, (-15, 19)), (0.75, (7, -11))):
+                part = cv2.copyMakeBorder(cut[top:top + high, left:left + wide], 2, 2, 2, 2, cv2.BORDER_CONSTANT).astype(np.float32) / 255
+                part[..., :3] *= part[..., 3:]
+                if scale != 1:
+                    size = max(1, round(part.shape[1] * scale)), max(1, round(part.shape[0] * scale))
+                    part = np.clip(cv2.resize(part, size, interpolation=cv2.INTER_AREA), 0, 1)
+                    part[..., :3] = np.minimum(part[..., :3], part[..., 3:])
+                px, py = box[:2] if at is None else at
+                x0, y0 = px + round((left - 2 - box[0]) * scale), py + round((top - 2 - box[1]) * scale)
+                x1, y1 = min(w, x0 + part.shape[1]), min(h, y0 + part.shape[0])
+                seen = part[max(0, -y0):y1 - y0, max(0, -x0):x1 - x0]
+                ref, spot = ground.copy(), (slice(max(0, y0), y1), slice(max(0, x0), x1))
+                ref[spot] = np.where(seen[..., 3:] > 0, whole_mixed(seen, ground[spot].astype(np.float32) / 255), ground[spot])
+                got = np.asarray(cg.lay(cut, ground, at=at, scale=scale))
+                np.testing.assert_array_equal(got, ref)
+            # Whole-frame reference for shadow darkening
+            layer = (rng.random((h, w)) * 0.6).astype(np.float32)
+            layer[:10, :] = 0
+            dark = (layer, 0, 0, (10, 10, w - 10, h - 10))
+            got_s, _ = shadows._darkened(ground, dark, (10, 10), (10, 10, w - 10, h - 10), 1.0)
+            part_s, sx0, sy0, _ = shadows._inside(layer, 0, 0, [10, 10, w - 10, h - 10], (h, w))
+            sy1, sx1 = sy0 + part_s.shape[0], sx0 + part_s.shape[1]
+            ref_s, under = ground.copy(), ground[sy0:sy1, sx0:sx1]
+            if not opaque:
+                ref_s[sy0:sy1, sx0:sx1] = np.where(part_s[..., None] > 0, whole_mixed(np.dstack([np.zeros((*part_s.shape, 3), np.float32), part_s]), under.astype(np.float32) / 255), under)
+            else:
+                grain = np.random.default_rng(1).random(part_s.shape, np.float32)[..., None]
+                ref_s[sy0:sy1, sx0:sx1, :3] = np.where(part_s[..., None] > 0, np.minimum(255, np.floor(under[..., :3] * (1 - part_s[..., None]) + grain)), under[..., :3]).astype(np.uint8)
+            np.testing.assert_array_equal(got_s, ref_s)
+
+
 if __name__ == '__main__':
     unittest.main()
