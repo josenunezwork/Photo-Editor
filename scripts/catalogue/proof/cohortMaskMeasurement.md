@@ -141,7 +141,7 @@ plants, about 46.45 s per attempted arm under this shared load. The ordinary
 arm averaged 50.92 s. These are separate attempts. Routing to a fitted
 fallback after an ordinary refusal adds the fitted attempt's time. The
 stacked replay packed up to 30,829 characters, leaving 1,939. The timeout
-control packed 30,830. [Per-plant and per-arm receipt](cohortMaskPlantMeasurements.json)
+control packed 30,830. The per-plant and per-arm receipt is in git history: `git show deed7450f1:scripts/catalogue/proof/cohortMaskPlantMeasurements.json`
 
 ## Saved drafts 02, 04 and 39
 

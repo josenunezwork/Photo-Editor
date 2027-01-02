@@ -16,10 +16,10 @@ const CANVAS_DRAFT_MIN_ROW_WIDTH = 520;
 /** The Kept pill alone is short: a gap this wide holds it. */
 export const KEPT_PILL_ROW_WIDTH = 240;
 /**
- * Ask's stage for one photo: its card and the line under it are this high, and the photo has this much over it. With the
- * seat's edge and gap the two margins come to what Fit keeps anyway, so the photo is as large with Ask as without.
+ * Ask's stage for one photo: its card and the line under it are at least this high, and the photo has this much over it.
+ * The photo stands wholly above the bar: a taller one takes its own height.
  */
-export const ASK_STAGE = { top: 16, height: 76, width: 880 } as const;
+export const ASK_STAGE = { top: 16, height: 86, width: 880 } as const;
 
 /**
  * The engine's result bar over a photo: its distance from the canvas edge and from the photo, the one line that hangs
@@ -72,8 +72,8 @@ export interface CanvasDraftSeat { bottom: number; centerX: number; width: numbe
  * vertical ruler, which the bar clears.
  */
 /** The stage's seat: centred under the photo, as wide as what stands in the corners of the bottom row allows. Null where that leaves too little. */
-export function askStageSeat(canvas: CanvasSeatRect, leftInset: number, seats: readonly CanvasSeatRect[]): CanvasDraftSeat | null {
-  const middle = (canvas.left + leftInset + canvas.right) / 2, bottom = canvas.bottom - CANVAS_DRAFT_EDGE, top = bottom - ASK_STAGE.height;
+export function askStageSeat(canvas: CanvasSeatRect, leftInset: number, seats: readonly CanvasSeatRect[], height: number = ASK_STAGE.height): CanvasDraftSeat | null {
+  const middle = (canvas.left + leftInset + canvas.right) / 2, bottom = canvas.bottom - CANVAS_DRAFT_EDGE, top = bottom - height;
   const inRow = seats.filter(seat => seat.bottom > seat.top && seat.top < bottom && seat.bottom > top && seat.right > canvas.left && seat.left < canvas.right);
   const half = Math.min(ASK_STAGE.width / 2, canvas.right - CANVAS_DRAFT_EDGE - middle, ...inRow.map(seat => Math.max(seat.left - middle, middle - seat.right) - CANVAS_SEAT_GAP));
   return half * 2 < CANVAS_DRAFT_MIN_ROW_WIDTH ? null : { bottom: CANVAS_DRAFT_EDGE, centerX: middle - canvas.left, width: half * 2 };

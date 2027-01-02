@@ -21,6 +21,20 @@ Eight records left the repo on 25 December 2026, because a later one replaced th
 still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files as they were, and
 `git show b97b12a577:<path>` shows one.
 
+## Start with these
+
+| Question | Record |
+|---|---|
+| How does the app use AI, and where? | [0101](0101-ask-only-ai-surface.md) |
+| When does a change reach the photo? | [0106](0106-drafts-preview-keep-applies.md), [0107](0107-engine-result-is-keepable-on-arrival.md) |
+| Which image service makes paid pictures? | [0181](0181-paid-image-generation-default.md) |
+| How does a browser use a person's own key? | [0046](0046-byo-key-browser-provider-transport.md) |
+| How are colors kept right on the way out? | [0017](0017-color-managed-output.md) |
+| Why are some files so large? | [0068](0068-deliberate-largeness.md) |
+| When are the full checks run? | [0219](0219-draft-adr-land-first-verify-on-main.md) |
+
+A record that says "draft" in its name or status keeps that status until somebody accepts it.
+
 ## Records
 
 | # | Decision |
