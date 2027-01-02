@@ -1,5 +1,4 @@
-import argparse, base64, contextlib, gc, hashlib, json, os, re, select, statistics, sys, time
-from concurrent.futures import ThreadPoolExecutor
+import argparse, base64, gc, hashlib, json, os, re, select, statistics, sys, time
 
 import numpy as np
 import torch
@@ -602,14 +601,8 @@ def main():
     # Present only when the parent found a compiled Core ML encoder for this checkpoint and Python; absent means MPS.
     parser.add_argument('--coreml-cache')
     args = parser.parse_args()
-    with ThreadPoolExecutor(1) as aside:
-        checked = aside.submit(checkpoint_sha256, args.checkpoint)
-        if args.coreml_cache is not None:
-            # It takes a second, as the sum does. Nothing of the checkpoint is read for use before the sum is right.
-            with contextlib.suppress(Exception):
-                import coremltools  # noqa: F401 (load_coreml says what is wrong with it)
-        if not os.path.isabs(args.code_root) or checked.result() != CHECKPOINT or not torch.backends.mps.is_available():
-            raise SystemExit(2)
+    if not os.path.isabs(args.code_root) or checkpoint_sha256(args.checkpoint) != CHECKPOINT or not torch.backends.mps.is_available():
+        raise SystemExit(2)
     sys.path.insert(0, args.code_root)
     from muggled_sam.v3p1_sam.make_sam_v3p1 import make_samv3p1_from_state_dict
     core = load_core(args.checkpoint, make_samv3p1_from_state_dict)
