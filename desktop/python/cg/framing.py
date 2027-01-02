@@ -29,7 +29,8 @@ def frame(img, width, color='#000000', mat=0, mat_color='#ffffff', inside=False)
     part = sized(img, round(wide * by), round(high * by)) if inside else img
     down, across = (high - part.shape[0], wide - part.shape[1]) if inside else (2 * (width + mat),) * 2
     out = np.full((part.shape[0] + down, part.shape[1] + across, 4), (*color, 255), np.uint8)
-    out[width:len(out) - width, width:out.shape[1] - width, :3] = mat_color
+    if mat:
+        out[width:len(out) - width, width:out.shape[1] - width, :3] = mat_color
     place = np.s_[down // 2:down // 2 + part.shape[0], across // 2:across // 2 + part.shape[1]]
     cover = part[..., 3:].astype(np.float32) / 255
     out[place][..., :3] = np.rint(part[..., :3] * cover + out[place][..., :3] * (1 - cover))

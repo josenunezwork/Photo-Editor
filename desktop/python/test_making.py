@@ -104,6 +104,21 @@ class Places(unittest.TestCase):
         # A round mark alone has no lines that could lean.
         disc = in_place.old_print(cv2.circle(np.zeros((400, 600), np.uint8), (300, 200), 60, 1, -1).astype(np.float32), (400, 600))
         self.assertEqual((disc.slant, disc.bow, disc.upright), (0, 0, 0))
+        # A filled block whose width divides the sample stride still keeps its full width and middle.
+        full = in_place.old_print(np.ones((100, 100), np.float32), (100, 100))
+        self.assertEqual((full.middle, full.wide, full.high), ((50.0, 50.0), 100.0, 100.0))
+
+    def test_laid_as_refuses_an_empty_or_tiny_mark_and_bounds_strong_bow(self):
+        old = in_place.Old((300, 200), 200.0, 15.0, 0.0, 0.0, 0.0)
+        with self.assertRaisesRegex(cg.WrongCall, 'mark is empty'):
+            in_place.laid_as(old, np.zeros((40, 40, 4), np.uint8))
+        with self.assertRaisesRegex(cg.WrongCall, 'too small'):
+            in_place.laid_as(old, np.full((200, 10, 4), (40, 40, 40, 255), np.uint8))
+        bow = in_place.Old((300, 200), 50.0, 20.0, 0.0, 0.16, 0.0)
+        mark, _, _ = in_place.laid_as(bow, np.full((40, 200, 4), (40, 40, 40, 255), np.uint8), width=1000)
+        self.assertLessEqual(mark.shape[0], 40 + 90)
+        with self.assertRaisesRegex(cg.WrongCall, 'outside of the picture'):
+            in_place.laid_as(bow, np.full((40, 200, 4), (40, 40, 40, 255), np.uint8), width=29_000, at=(20_000, 200))
 
 
 class Frames(unittest.TestCase):
@@ -115,6 +130,9 @@ class Frames(unittest.TestCase):
         self.assertEqual([made[2, 50].tolist(), made[10, 50].tolist()], [[16, 32, 48, 255], [255, 255, 255, 255]])
         within = cg.frame(img, 5, mat=5, inside=True)
         self.assertEqual((within.shape, within[30, 2, 0], within[30, 7, 0]), (img.shape, 0, 255))
+        # Without a mat, inside=True on a wide picture shows only the frame color, not a white mat strip.
+        bare = cg.frame(painted(120, 60, lambda x, y: 40 + x), 5, color='#102030', mat=0, inside=True)
+        self.assertEqual((bare.shape, bare.ok, bare[30, 7].tolist()), ((60, 120, 4), True, [16, 32, 48, 255]))
 
     def test_a_mat_that_nobody_sees_is_told(self):
         white, gray = np.full((60, 80, 4), 255, np.uint8), painted(80, 60, lambda x, y: 90 + 0 * x)

@@ -49,10 +49,22 @@ SPECK, CRUMB, OTHERS, ROUNDS, GAP = 12, 3, 3, 6, 6
 
 def _light_of(color, on, far):
     """The color that those cells have around each cell, or all of them where none is near; and where that is."""
-    much = cv2.GaussianBlur(on.astype(np.float32), (0, 0), far)
+    high, wide = on.shape
+    if far > 8 and min(high, wide) > 16:
+        by = far / 6
+        small = (max(2, round(wide / by)), max(2, round(high / by)))
+        much_s = cv2.GaussianBlur(cv2.resize(on.astype(np.float32), small, interpolation=cv2.INTER_AREA), (0, 0), 6)
+        sum_s = cv2.GaussianBlur(cv2.resize(np.where(on[..., None], color, 0).astype(np.float32), small, interpolation=cv2.INTER_AREA), (0, 0), 6)
+        much = cv2.resize(much_s, (wide, high), interpolation=cv2.INTER_LINEAR)
+        summed = cv2.resize(sum_s, (wide, high), interpolation=cv2.INTER_LINEAR)
+    else:
+        much = cv2.GaussianBlur(on.astype(np.float32), (0, 0), far)
+        summed = cv2.GaussianBlur(np.where(on[..., None], color, 0).astype(np.float32), (0, 0), far)
     is_alone = much < 1e-3
-    near = cv2.GaussianBlur(np.where(on[..., None], color, 0).astype(np.float32), (0, 0), far) / np.maximum(much, 1e-3)[..., None]
-    return np.where(is_alone[..., None], np.median(color[on], axis=0) if on.any() else 0, near), is_alone
+    near = summed / np.maximum(much, 1e-3)[..., None]
+    if is_alone.any():
+        near = np.where(is_alone[..., None], np.median(color[on], axis=0) if on.any() else 0, near)
+    return near, is_alone
 
 
 def strokes(img, mask, rim):
@@ -77,9 +89,11 @@ def _next_strokes(img, mask, rim):
     far = max(6, REACH * max(wide, high))
     # Threads and grain are not what is asked for here.
     color = cv2.GaussianBlur(color, (0, 0), 1)
+    if not taken.any() or not on.any():
+        return None
     grounds, is_alone = _light_of(color, ~taken, far)
     off = color - grounds
-    beside = _wider(taken, int(2 * far)) & ~taken
+    beside = (cv2.distanceTransform((~taken).astype(np.uint8), cv2.DIST_C, 3) <= int(2 * far)) & ~taken
     if is_alone[on].all() or not beside.any():
         return None
     least = max(FAINT, STANDS_OUT * float(np.median(_apart(color, grounds)[beside])))

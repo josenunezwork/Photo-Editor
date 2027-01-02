@@ -124,7 +124,7 @@ say(ok=[zip.ok, meant.ok, faint.ok], why=[zip.why, meant.why, faint.why], same=b
   it('refuses a face that is not there, and answers a wrong call with the few lines of help', async () => {
     const calls: readonly (readonly [string, string])[] = [
       ['cg.print_on(mug, blue, (20, 20, 130, 130))', 'The edges of that face are not where face says'], ['cg.print_on(mug, blue, six, at=(20, 20))', 'lies beside that face'], ['cg.print_on(mug, blue, six, size=500)', 'only about 293 pixels wide'],
-      ["cg.print_on(mug, blue, six, on='flat')", 'on is "flat" or "cloth" with four corners'], ['cg.print_on(mug, blue, six[:5])', 'face must be four points'], ['cg.print_on(mug, blue * 0, six)', 'mark is empty'], ["cg.print_on(mug, blue, six, size='huge')", 'size, where it is none of'],
+      ["cg.print_on(mug, blue, six, on='flat')", 'on is "flat" or "cloth" with four corners'], ['cg.print_on(mug, blue, six[:5])', 'face must be four points'], ['cg.print_on(mug, blue * 0, six)', 'mark is empty'], ['cg.print_on(mug, blue * 0, np.ones(mug.shape[:2], np.uint8))', 'mark is empty'], ['cg.print_on(mug, blue, np.zeros(mug.shape[:2], np.uint8))', 'face is an empty mask'], ["cg.print_on(mug, blue, six, size='huge')", 'size, where it is none of'],
     ];
     for (const [code, wrong] of calls) { const { why } = await run(code); expect(why).toContain(wrong); expect(why).toContain('anyway=True says that it is meant so'); }
   });

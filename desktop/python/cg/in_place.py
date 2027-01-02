@@ -5,7 +5,9 @@ import cv2
 import numpy as np
 
 from .pictures import mask as held
+from .told import WrongCall
 
+FAR = 30_000
 SPECK = 0.1
 """A piece of the mask with less than such a share of the largest one is a speck of the ground that was caught with the letters."""
 POINTS, ROWS = 1000, 96
@@ -53,21 +55,22 @@ def old_print(mask, size):
     large = stats[:, 4] >= SPECK * stats[1:, 4].max()
     large[0] = False
     ys, xs = np.nonzero(large[pieces])
-    some = np.s_[::max(1, len(xs) // POINTS)]
     left, right = xs.min(), xs.max() + 1
-    x, half = (xs[some] + 0.5 - (left + right) / 2), (right - left) / 2
-    y = ys[some] + 0.5
+    all_x, half = xs + 0.5 - (left + right) / 2, (right - left) / 2
+    all_y = ys + 0.5
+    some = np.linspace(0, len(xs) - 1, min(len(xs), POINTS), dtype=int)
+    x, y = all_x[some], all_y[some]
     slant = bow = upright = 0.0
     has_lines = np.count_nonzero(large) >= LETTERS or 2 * half > LONG * np.ptp(ys)
     if has_lines:
         ends = BOWS[:, None] * 2 * half * (x / half) ** 2
         lines = np.array([(one, other) for one in SLANTS for other in BOWS])
         slant, bow = _best(lines, np.concatenate([_clear(y - one * x - ends) for one in SLANTS]), len(lines) // 2)
-    flat = y - slant * x - bow * 2 * half * (x / half) ** 2
+    flat = all_y - slant * all_x - bow * 2 * half * (all_x / half) ** 2
     middle = (flat.min() + flat.max()) / 2
     if has_lines:
-        upright = _best(UPRIGHTS, _clear(x - np.outer(UPRIGHTS, flat - middle)), len(UPRIGHTS) // 2)
-    across = x - upright * (flat - middle)
+        upright = _best(UPRIGHTS, _clear(x - np.outer(UPRIGHTS, flat[some] - middle)), len(UPRIGHTS) // 2)
+    across = all_x - upright * (flat - middle)
     aside = (across.min() + across.max()) / 2
     return Old(((left + right) / 2 + aside, middle + slant * aside), float(np.ptp(across)) + 1, float(np.ptp(flat)) + 1, float(slant), float(bow), float(upright))
 
@@ -75,10 +78,16 @@ def old_print(mask, size):
 def laid_as(old, mark, width=None, at=None):
     """The mark with the bow of the old print, the four corners of a place around it, and how wide it gets: as large as the old one was, or `width`."""
     x, y, wide, high = cv2.boundingRect((mark[..., 3] > 8).astype(np.uint8))
+    if not wide or not high:
+        x, y, wide, high = cv2.boundingRect((mark[..., 3] > 0).astype(np.uint8))
+    if not wide or not high:
+        raise WrongCall('mark is empty: nothing in it is painted.')
     mark = np.ascontiguousarray(mark[y:y + high, x:x + wide])
     by = width / wide if width else min(old.wide / wide, old.high / high)
+    if wide * by < 1:
+        raise WrongCall('The print would be too small to see there. Give it more size.')
     # A narrower print has less of the bow.
-    deep = old.bow * old.wide * (wide * by / old.wide) ** 2 / by
+    deep = float(np.clip(old.bow * old.wide * (wide * by / old.wide) ** 2 / by, -0.45 * wide, 0.45 * wide))
     more = int(np.ceil(abs(deep)))
     if more:
         across = np.linspace(-1, 1, wide, dtype=np.float32) ** 2 * deep + max(0, -deep)
@@ -91,4 +100,7 @@ def laid_as(old, mark, width=None, at=None):
         mark = np.rint(part.clip(0, 255)).astype(np.uint8)
     middle = np.array(at or old.middle, float) + (0, deep * by / 2)
     along, down = np.array([1, old.slant]) * wide * by * ROOM / 2, np.array([old.upright, 1 + old.slant * old.upright]) * (high + more) * by * ROOM / 2
-    return mark, [[float(one) for one in middle + a * along + b * down] for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))], wide * by
+    corners = [[float(one) for one in middle + a * along + b * down] for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    if not (np.abs(corners) <= FAR).all():
+        raise WrongCall('That face lies outside of the picture.')
+    return mark, corners, wide * by
