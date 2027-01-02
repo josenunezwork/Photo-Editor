@@ -30,17 +30,23 @@ thrown away. A pixel leans on others up to 8 rows away: 4 by which the rim is wi
 _kept = OrderedDict()
 
 
+def _size(answer):
+    """The bytes of an answer with all that is in it."""
+    parts = answer if isinstance(answer, tuple) else vars(answer).values() if hasattr(answer, '__dict__') else ()
+    return getattr(answer, 'nbytes', 0) + sum(map(_size, parts))
+
+
 def kept(work):
     """The same pixels and values give the answer that is there already."""
     def called(*given):
-        made = hashlib.sha256(work.__name__.encode())
+        made = hashlib.sha256(f'{work.__module__}.{work.__name__}'.encode())
         for one in given:
             made.update(f'{one.shape} {one.dtype}'.encode())
             made.update(memoryview(np.ascontiguousarray(one)).cast('B'))
         key = made.digest()
         if key not in _kept:
             _kept[key] = work(*given)
-            while len(_kept) > 1 and sum(getattr(one, 'nbytes', 0) for one in _kept.values()) > MOST_KEPT:
+            while len(_kept) > 1 and sum(map(_size, _kept.values())) > MOST_KEPT:
                 _kept.popitem(last=False)
         _kept.move_to_end(key)
         return _kept[key]
@@ -163,9 +169,8 @@ def _at_size(photo, cover, before, wide, high):
         yield first, both[first - rows.start:][:STRIP]
 
 
-def _thing_alone(photo, cover):
-    """Fast multi-level foreground estimation (Germer and others, 2020), as PyMatting has it: from one pixel up to full size, each size starting from the one before.
-    At the large sizes only the rim is worked out; elsewhere a pixel is all thing or all ground. All is counted to 255, as in the photo."""
+def _levels(photo, cover):
+    """Fast multi-level foreground/background estimation (Germer and others, 2020), up to the level below full size."""
     high, wide = cover.shape
     both = np.concatenate([cv2.mean(photo, which.astype(np.uint8))[:3] for which in (cover > 0.9 * 255, cover < 0.1 * 255)]).astype(np.float32).reshape(1, 1, 6) / 255
     levels = max(1, int(np.ceil(np.log2(max(wide, high)))))
@@ -175,10 +180,33 @@ def _thing_alone(photo, cover):
         for first, strip in _at_size(photo, cover, both, *size):
             made[first:first + STRIP] = strip
         both = made
+    return both
+
+
+def _thing_alone(photo, cover):
+    """Fast multi-level foreground estimation (Germer and others, 2020), as PyMatting has it: from one pixel up to full size, each size starting from the one before.
+    At the large sizes only the rim is worked out; elsewhere a pixel is all thing or all ground. All is counted to 255, as in the photo."""
+    high, wide = cover.shape
+    both = _levels(photo, cover)
     colors = np.empty((high, wide, 3), np.uint8)
     for first, strip in _at_size(photo, cover, both, wide, high):
         colors[first:first + STRIP] = np.rint(strip[..., :3] * 255)
     return colors
+
+
+@kept
+def own_and_behind(photo, mask):
+    """Both the thing's own colors and the colors behind it at its rim, RGB uint8. `photo` and `mask` are cut to the thing's place."""
+    cover = cv2.convertScaleAbs(mask, alpha=255)
+    high, wide = cover.shape
+    both = _levels(photo, cover)
+    fg, bg = np.empty((high, wide, 3), np.uint8), np.empty((high, wide, 3), np.uint8)
+    for first, strip in _at_size(photo, cover, both, wide, high):
+        fg[first:first + STRIP] = np.rint(strip[..., :3] * 255)
+        bg[first:first + STRIP] = np.rint(strip[..., 3:] * 255)
+    np.copyto(fg, photo[..., :3], where=((cover == 255) | (photo[..., 3] < 255))[..., None])
+    np.copyto(bg, photo[..., :3], where=((cover == 0) | (photo[..., 3] < 255))[..., None])
+    return fg, bg
 
 
 @kept

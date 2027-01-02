@@ -208,6 +208,10 @@ LOOK_SOFT, CALM, HOLLOW, FEW, SHARES = 0.5, 0.002, 0.03, 80, (0.5, 0.8)
 RIM_DARKER, OVER, THING, STRAYS, HUE = 0.012, 3, 0.12, 3, 0.02
 COARSE = 4
 """In cells of so many pixels the grain of a photo is gone."""
+LIVELY = 0.01
+"""With so much pattern at four fifths of it a ground is not plain. A shadow beside a thing or the weave of a cloth comes to 0.004, trees under a sky to 0.02 and more."""
+SURELY = 1.5
+"""Of 244 places none was given the light alone where the ground had so many times `CALM` and another filling was no worse."""
 
 
 def _cross(of):
@@ -239,16 +243,28 @@ def _cells(img, cover, box, least=1):
     return part, lab, (block_sums(cover[part], by) / (by * by) / 255).astype(np.float32), rough, by
 
 
-def is_calm(img, mask):
-    """Whether the ground around the place has so little pattern that its light alone is enough there."""
+def _pattern_around(img, mask, least=1):
+    """How far the light of each cell of the ground around the place differs from that beside it, the least first, and how many cells lie in the place. None where no look can be had."""
     cover = cover_of(mask, img)
     box = box_of(cover)
-    cells = box and _cells(img, cover, box, COARSE)
+    cells = box and _cells(img, cover, box, least)
     if not cells:
-        return False
+        return None
     _, _, much, rough, _ = cells
     around = np.sort(rough[_all_of_cross(much < 0.02)])
-    return around.size > 0 and float(around[math.floor(around.size * SHARES[0])]) < CALM
+    return (around, np.count_nonzero(_all_of_cross(much > 0.5))) if around.size else None
+
+
+def is_calm(img, mask):
+    """Whether the ground around the place has so little pattern that its light alone is enough there. Half of it may be calm and the rest not: a sky over trees is no plain ground."""
+    seen = _pattern_around(img, mask, COARSE)
+    return bool(seen) and all(float(seen[0][math.floor(seen[0].size * share)]) < most for share, most in zip(SHARES, (CALM, LIVELY)))
+
+
+def shows_bare(img, mask):
+    """Whether the place shows if only the light of the ground is laid there, as the app says of it: the ground has a pattern, or the place is too small for that to be told. It is asked of the photo, so well over the app's limit."""
+    seen = _pattern_around(img, mask)
+    return seen is None or seen[1] < FEW or float(seen[0][math.floor(seen[0].size * SHARES[0])]) > SURELY * CALM
 
 
 def place_look(before, after, cover, box, kept):

@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { deskGuide } from './deskGuide';
@@ -12,7 +12,7 @@ import { canTestDesk, deskEnv } from './lockedPython';
 import { goInOneGo, mainOf } from './oneGo';
 import { runOwnProgram } from './ownProgram';
 import { changedBy, pastLook, programIn, stageIn, stagesOf } from './programStages';
-import { openPyDesk } from './pyDesk';
+import { openPyDesk, type PyDesk } from './pyDesk';
 import { showsOnlyClose, type Finding, type Question } from './resultEye';
 
 const block = (code: string): string => `\`\`\`python\n${code}\n\`\`\``;
@@ -88,6 +88,8 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   /** The left half of each picture is the thing, but for its foot: a thing that the photo cuts off is told. */
   const countingTools = (onCut: () => void = () => undefined): DeskTools => ({
     name: 'counting', close: () => undefined, find: () => Promise.resolve({ value: { things: [] }, masks: [] }),
+    // No networks for the edge: each cut-out keeps that of its mask.
+    more: { edge: () => ({ args: {}, sizes: () => [], make: () => Promise.resolve({ value: { why: '', isPassing: false, isSame: false }, blocks: [] }) }) },
     cutout: ({ height, width }) => { onCut(); return Promise.resolve({ value: { box: [0, 0, width / 2, height], sure: true, why: '' }, masks: [Uint8Array.from({ length: width * height }, (_, p) => (p % width < width / 2 && p < width * (height - 2) ? 255 : 0))] }); },
   });
   beforeAll(() => {
@@ -101,12 +103,12 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   const THREE = "# stage: hand it over\nprint('ran three')\nred[:4] = 0\ncg.finish(red, 'It is red.')";
   const fine = '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}', found = (stage: number): string => `{"answers": [{"q": "light", "see": "The red is pale.", "grade": "back", "at": [10, 20, 40, 60], "stage": ${stage}}]}`;
   type Answers = Partial<Record<Question['about'], (nth: number, question: Question, signal: AbortSignal) => string | Promise<string>>>;
-  const go = async (answers: Answers, { by, isRaw, mendQuestions, redoFor, signal: over = new AbortController().signal, texts = [] }: { readonly isRaw?: true; readonly by?: 'large' | 'lead'; readonly mendQuestions?: MendQuestions; readonly redoFor?: 'code' | 'look'; readonly signal?: AbortSignal; readonly texts?: readonly string[] } = {}) => {
+  const go = async (answers: Answers, { by, isRaw, largeFor, mendQuestions, redoFor, signal: over = new AbortController().signal, texts = [] }: { readonly isRaw?: true; readonly largeFor?: { readonly width: number; readonly height: number }; readonly by?: 'large' | 'lead'; readonly mendQuestions?: MendQuestions; readonly redoFor?: 'code' | 'look'; readonly signal?: AbortSignal; readonly texts?: readonly string[] } = {}) => {
     const asked: Question[] = [], folder = mkdtempSync(join(home, 'request-'));
     let cuts = 0;
     const { end, record } = await goInOneGo({
-      wish: 'Make the left half red', photos: [join(home, 'cup.png')], folder, texts, ...(redoFor ? { redoFor } : {}), ...(mendQuestions ? { mendQuestions } : {}), tools: countingTools(() => { cuts += 1; }), signal: over,
-      ask: async (question, signal) => { const nth = asked.push(question) && asked.filter(({ about }) => about === question.about).length, answer = answers[question.about]; if (!answer) throw new Error(`Nobody answers ${question.about}.`); const text = await answer(nth, question, signal); return { text: question.about === 'look' && !isRaw ? wholeLook(text) : text, usd: 0.01, ...(by && question.to === 'writer' ? { by } : {}) }; },
+      wish: 'Make the left half red', photos: [join(home, 'cup.png')], folder, texts, ...(largeFor ? { largeFor } : {}), ...(redoFor ? { redoFor } : {}), ...(mendQuestions ? { mendQuestions } : {}), tools: countingTools(() => { cuts += 1; }), signal: over,
+      ask: async (question, signal) => { const nth = asked.push(question) && asked.filter(({ about }) => about === question.about).length, answer = answers[question.about]; if (!answer) throw new Error(`Nobody answers ${question.about}.`); const text = await answer(nth, question, signal); return { text: question.about === 'look' && !isRaw ? wholeLook(text) : text, usd: 0.01, model: `the ${question.to}`, ...(by && question.to === 'writer' ? { by } : {}) }; },
     });
     /** Cells before which the process had to come back and run earlier stages again. */
     const replays = readdirSync(join(folder, 'cells')).filter((name) => name.endsWith('.json') && 'again' in (JSON.parse(readFileSync(join(folder, 'cells', name), 'utf8')) as object));
@@ -120,6 +122,7 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     expect(record.goals).toEqual(['the left half is red']);
     for (const { picture } of record.ran) expect(readFileSync(join(folder, 'views', picture!)).subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
     expect((JSON.parse(readFileSync(join(folder, 'go.json'), 'utf8')) as typeof record).ran.map(({ title }) => title)).toEqual(['open it', 'color it', 'hand it over']);
+    expect((JSON.parse(readFileSync(join(folder, 'record.json'), 'utf8')) as PyDesk['record']).madeBy).toMatchObject({ guide: expect.any(String) as string, models: ['the writer'], tools: ['cutout', 'edge'] });
   });
 
   it('asks only for the stage that crashed, and runs none before it again', async () => {
@@ -208,6 +211,13 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     const { asked, end, record } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth, _, signal) => (nth <= 2 ? found(2) : never(signal)), redo: (nth) => block(TWO.replace('= 90', `= ${nth}`)), compare: () => '{"place": 1, "whole": 1}' }, { redoFor: 'look' });
     expect([end.end, end.doubts, record.redos.map(({ isKept }) => isKept), asked.filter(({ about }) => about === 'look').length]).toEqual(['in doubt', ['The red is pale.'], [false, false], 6]);
     expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
+  });
+
+  it('shows a model the small picture of a stage, and the larger one that is laid down for the person never', async () => {
+    const wide = (by: number): string => `# stage: lay it wide\nwide = cv2.resize(img, (600, 400))\nwide[:9] = ${by}`;
+    const { asked, folder } = await go({ program: () => block(`# stage: open it\nimg = cg.open('cup.png')\n${wide(1)}\n# stage: hand it over\ncg.finish(wide, 'It is wide.')`), look: () => found(2), redo: () => block(wide(2)), compare: better }, { by: 'lead', largeFor: { width: 600, height: 400 } });
+    const shown = asked.flatMap(({ about, said }) => said.flatMap((one) => (typeof one === 'string' ? [] : [`${about} ${basename(one.jpeg)}`]))), large = readdirSync(join(folder, 'views')).filter((name) => name.endsWith('-large.jpg'));
+    expect([large.includes('002-left-large.jpg'), shown.includes('redo 002-left.jpg'), shown.filter((one) => one.includes('large'))]).toEqual([true, true, []]);
   });
 
   it('says after a crash which names are gone, and none that an earlier stage left', async () => {
@@ -433,12 +443,12 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   });
 
   it('settles that a cut-out may lack a part only where both looks were asked and find the part in the result, and no other doubt', async () => {
-    const step = (grade: string): string => `{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}, {"q": "step1", "see": "the whole cup", "grade": "${grade}"}]}`;
+    const step = (grade: string, see = 'the whole cup'): string => `{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}, {"q": "step1", "see": "${see}", "grade": "${grade}"}]}`;
     const ends = async (check: string, looks: readonly [string, string]): Promise<readonly [string, number, boolean]> => {
       const { end, words } = await go({ program: () => block(`${CLEARS.replace("'rest'", `'${check}'`)}\ncg.finish(made[:70], 'Cleared.')`), look: (nth) => looks[nth % 2]! });
       return [end.end, end.doubts.length, words('look')[0]!.includes('step1: On the way, in the step "selfcheck.tell(')];
     };
-    expect(await Promise.all([ends('parts', [step('fine'), step('fine')]), ends('parts', [step('fine'), fine]), ends('parts', [step('fine'), step('small')]), ends('rim', [step('fine'), step('fine')])])).toEqual([['done', 0, true], ['in doubt', 1, true], ['in doubt', 1, true], ['in doubt', 1, false]]);
+    expect(await Promise.all([ends('parts', [step('fine'), step('fine')]), ends('parts', [step('fine'), fine]), ends('parts', [step('fine'), step('small')]), ends('parts', [step('fine'), step('fine', '')]), ends('rim', [step('fine'), step('fine')])])).toEqual([['done', 0, true], ['in doubt', 1, true], ['in doubt', 1, true], ['in doubt', 1, true], ['in doubt', 1, false]]);
   });
 
   const NICK = 'At a normal look the flyer is clean. Only a close search finds a small nick at the foot of the lamp.';
@@ -463,6 +473,36 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   it('counts no look that says nothing of the words, and tells what it found', async () => {
     const { end } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: () => '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}, {"q": "light", "see": "The red is pale.", "grade": "back"}]}' }, { isRaw: true, redoFor: 'code' });
     expect([end.end, end.doubts]).toEqual(['in doubt', ['The red is pale.', 'Nobody could look at the result.']]);
+  });
+
+  it('takes a short look, in which only the wish and the words say what is there where all is fine', async () => {
+    const look = (wish: string, words: string): string => JSON.stringify({ answers: [{ q: 'wish', see: wish, grade: 'fine' }, { q: 'words', see: words, grade: 'fine' }, { q: 'edge', see: '', grade: 'fine' }, { q: 'first', see: '', grade: 'fine' }] });
+    const ends = async (text: string): Promise<readonly unknown[]> => { const { end } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: () => text }, { isRaw: true, redoFor: 'code' }); return [end.end, end.doubts]; };
+    const nobody = ['in doubt', ['Nobody could look at the result.']];
+    expect(await Promise.all([ends(look('all there', 'no words')), ends(look('', 'no words')), ends(look('all there', ' '))])).toEqual([['done', []], nobody, nobody]);
+  });
+
+  it('tells a goal that is missed by little, a fault without a word and a question without an answer, and writes nothing again for the first and the last', async () => {
+    const program = block([ONE.replace("'the left half is red'", "'the cup is red', 'the cup stands left'"), TWO, THREE].join('\n')), all = ['g1', 'g2', 'wish', 'edge', 'light', 'stands', 'words', 'whole', 'same', 'first'];
+    const look = (own: Readonly<Record<string, object>>, without: readonly string[] = []): string => JSON.stringify({ answers: all.filter((q) => !without.includes(q)).map((q) => ({ q, see: q === 'wish' || q === 'words' ? 'ok' : '', grade: 'fine', ...own[q] })) });
+    const ends = async (...looks: readonly [string, string]): Promise<readonly unknown[]> => { const { end, record } = await go({ program: () => program, look: (nth) => looks[(nth - 1) % 2]! }, { isRaw: true, redoFor: 'code' }); return [end.end, end.doubts, end.remarks ?? [], record.redos.length]; };
+    const fine = look({}), missed = look({ g2: { see: 'It stands in the middle.', grade: 'small' } }), back = look({ g2: { see: 'It stands right.', grade: 'back' } });
+    // A grade alone is an answer. And only Claude's own words say that nobody asked for it, not those of the goal.
+    const bare = (grade: string): string => look({ edge: { see: undefined, grade }, g2: { see: undefined, grade: 'small' } });
+    expect([await ends(bare('fine'), bare('fine')), await ends(bare('back'), bare('back'))]).toEqual([
+      ['done', [], ['Not quite as the program set out: “the cup stands left”.'], 0],
+      ['in doubt', ['Claude found a fault and did not say what it is. It was asked about the edges.'], ['Not quite as the program set out: “the cup stands left”.'], 0],
+    ]);
+    const unasked = block([ONE.replace("'the left half is red'", "'nothing that was not asked for has changed'"), TWO, THREE].join('\n')), silent = look({ g1: { see: undefined, grade: 'back' } }, ['g2']);
+    expect((await go({ program: () => unasked, look: () => silent }, { isRaw: true, redoFor: 'code' })).record.findings).toEqual([expect.not.objectContaining({ isUnasked: true })]);
+    expect(await Promise.all([ends(fine, fine), ends(missed, missed), ends(missed, back), ends(fine, look({}, ['edge', 'g1'])), ends(look({}, ['edge', 'g1']), look({}, ['edge', 'g1', 'g2'])), ends(look({ light: { grade: 'back' } }), look({ g1: { see: undefined, grade: 'back' } }))])).toEqual([
+      ['done', [], [], 0],
+      ['done', [], ['Not quite as the program set out: “the cup stands left”. It stands in the middle.'], 0],
+      ['in doubt', ['It stands right.'], [], 0],
+      ['done', [], [], 0],
+      ['done', [], ['Claude was asked about “the cup is red”, the edges and did not answer.'], 0],
+      ['in doubt', ['Claude found a fault and did not say what it is. It was asked about color and light.', 'Claude says that this is not so, and not why: “the cup is red”.'], [], 0],
+    ]);
   });
 
   it('tries each stage once, and after a round in vain only what code is sure of or an eye can point at from afar', async () => {

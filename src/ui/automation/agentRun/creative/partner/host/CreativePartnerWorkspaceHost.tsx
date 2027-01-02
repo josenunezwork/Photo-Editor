@@ -184,6 +184,7 @@ import { useAskSetFixIngress } from './useAskSetFixIngress';
 import { useAskWorkspaceIngress } from './useAskWorkspaceIngress';
 import { useAskInitialRequest, type AskInitialRequest } from './useAskInitialRequest';
 import { useNewAskDoor } from './useNewAskDoor';
+import { canRefuseInWebBrowser } from '@/lib/shell/macAppLink'; import { useWebAskRefusal, webRefusalClaimsWork } from './useWebAskRefusal';
 import { afterNextPaint } from './afterNextPaint';
 import { openAskSamplePhoto } from './askSamplePhoto';
 import { bringBackAskDraft, useAskDraftUndo, type AskDiscardedDeviceDraft, type AskHeldDraft } from './useAskDraftUndo';
@@ -1869,6 +1870,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         })
       : { kind: 'admit-first' as const };
     if (fast.kind === 'instant-unserved' && requestedDocument) {
+      if (webRefusal.tryRefuseInstantUnserved(input.text, requestedDocument, fast)) { retireInitialRequest(); settleFirstRequest(request, 'returned'); return; }
       setFailure(null);
       setInstantUnserved({
         document: requestedDocument,
@@ -1972,7 +1974,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     });
   };
   const resetTurnUi = () => {
-    endAudition(); clearPendingInitialPreview(); setInstantUnserved(null); setSubjectSourceFailure(null); setReuseReplyOverride(null);
+    webRefusal.clear(); endAudition(); clearPendingInitialPreview(); setInstantUnserved(null); setSubjectSourceFailure(null); setReuseReplyOverride(null);
     if (engineSetupRequest > 0) { setEngineSetupRequest(0); setConnectionGoal(null); }
   };
   const replyWithoutEdit = (input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>, reply: string) => {
@@ -1988,7 +1990,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const notice = typeof failureState === 'object' && failureState !== null ? failureState : null;
     if (input.type === 'submit' || input.type === 'steer') {
       resetTurnUi();
-      if (isNonPhotoRequest(input.text)) return replyWithoutEdit(input, replyWithoutAnEdit(input.text));
+      if (isNonPhotoRequest(input.text) && !webRefusalClaimsWork(input.text, currentDocumentId !== null)) return replyWithoutEdit(input, replyWithoutAnEdit(input.text));
     }
     if (!live) return { code: 'refused' as const, reason: 'needs-source' as const };
     if (expectedSession && expectedSession !== live) return { code: 'refused' as const, reason: 'stale-attempt' as const };
@@ -2034,6 +2036,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return { code: 'accepted' as const };
     }
     const currentLiveView = live.client.getView();
+    if ((input.type === 'submit' || input.type === 'steer') && webRefusalClaimsWork(input.text, true)) { webRefusal.refuse(input.text, 'missing-road', null); return { code: 'accepted' as const }; }
     if (input.type === 'submit' && currentLiveView.brief === null && !currentLiveView.source) {
       // The first request on a photo reads the words, builds the instant preview and admits the photo: long enough
       // together to hold a frame back. Its words and the working line are committed first and painted; the work
@@ -2057,32 +2060,21 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (input.type === 'submit' && currentLiveView.brief === null) {
       const requestedDocument = useEditorStore.getState().document;
       const fast = live.provider.getView().route === 'local'
-        ? inspectInitialLocalSubmissionV1({
-            text: input.text,
-            document: requestedDocument,
-            photoStatistics: live.peekPhotoStatistics?.() ?? null,
-            assignmentId: currentLiveView.assignmentId,
-            earlierKeep: readEarlierKeep(),
-            markedArea: isAskMarkedArea(resolveActiveAskArea(requestedDocument)),
-          })
+        ? inspectInitialLocalSubmissionV1({ text: input.text, document: requestedDocument, photoStatistics: live.peekPhotoStatistics?.() ?? null, assignmentId: currentLiveView.assignmentId, earlierKeep: readEarlierKeep(), markedArea: isAskMarkedArea(resolveActiveAskArea(requestedDocument)) })
         : { kind: 'admit-first' as const };
+      if (fast.kind === 'instant-unserved' && requestedDocument && webRefusal.tryRefuseInstantUnserved(input.text, requestedDocument, fast)) { retireInitialRequest(); return { code: 'accepted' as const }; }
       if (fast.kind === 'instant-unserved' && requestedDocument && fast.refusal !== null && fast.brief.clauses.length === 1) {
         // Single-clause unserved turns stay conversational: committing them to `brief.clauses`
         // would turn a clean later draft into a Partial Draft with a stale Still to Address card.
         const generation = initialRequest.captureDraftGeneration();
         retireInitialRequest();
         setFailure(null);
-        setInstantUnserved({
-          document: requestedDocument,
-          assignmentId: currentLiveView.assignmentId,
-          brief: fast.brief,
-          refusal: fast.refusal,
-          reply: fast.reply,
-        });
+        setInstantUnserved({ document: requestedDocument, assignmentId: currentLiveView.assignmentId, brief: fast.brief, refusal: fast.refusal, reply: fast.reply });
         consumeSubmittedKeepUndoWords(input, generation);
         return { code: 'accepted' as const };
       }
     }
+    if ((input.type === 'submit' || input.type === 'steer') && currentLiveView.brief !== null && webRefusal.tryRefuseLaterInstantUnserved(input.text, useEditorStore.getState().document, currentLiveView, live.provider.getView().route)) { retireInitialRequest(); return { code: 'accepted' as const }; }
     const generation = initialRequest.captureDraftGeneration();
     const dismissingView = input.type === 'dismiss-preview' ? live.client.getView() : null;
     const queued = input.type === 'stop' ? live.client.getView().successor?.text ?? null : null;
@@ -2265,14 +2257,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   };
   const directNoChangeReply = (text: string): string | null =>
     liveEngineKeep && engineKeepState.planned && reportsWhatWasDone(text) || currentDocumentId === null && askSet.view.open && askSet.takesWords(text) || onDeviceServes(text) || newAskDoor.takesWork(text) ? null : askNoChangeReply(text, currentDocumentId === null);
-  const startSetRequest = (text: string, intent: AskSetCompiledIntent) => { void askSet.startSetDraft(intent, recordSetSubmission(text, intent.engineStepWords === null)); };
+  const launchSetRequest = (text: string, intent: AskSetCompiledIntent) => { void askSet.startSetDraft(intent, recordSetSubmission(text, intent.engineStepWords === null)); };
+  const startSetRequest = (text: string, intent: AskSetCompiledIntent) => { const run = () => launchSetRequest(text, intent); if (!webRefusal.tryRefuseSet(text, intent, run)) run(); };
   // Image engine words over unkept drafts wait here for the person's answer; the box keeps the words until then.
   const [replaceGuard, setReplaceGuard] = useState<Readonly<{ text: string; intent: AskSetCompiledIntent; drafts: number; kept: number }> | null>(null);
   /** Starts a new set over the live one. Starting it sends nothing: an engine set still waits for its own Run. */
   const startSetOverDrafts = (text: string, intent: AskSetCompiledIntent) => {
-    const counts = intent.engineStepWords === null ? null : askSet.draftCounts();
-    if (counts && counts.drafts > 0) setReplaceGuard({ text, intent, ...counts });
-    else startSetRequest(text, intent);
+    const run = () => { const counts = intent.engineStepWords === null ? null : askSet.draftCounts(); if (counts && counts.drafts > 0) setReplaceGuard({ text, intent, ...counts }); else launchSetRequest(text, intent); };
+    if (!webRefusal.tryRefuseSet(text, intent, run)) run();
   };
   const asksOverDrafts = (text: string): boolean => askSetAsksOverDrafts({
     askSet, text, hasOpenDocument: currentDocumentId !== null, singlePhotoInEditor,
@@ -2318,11 +2310,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     putAway: () => { const live = sessionRef.current; if (live && dropOpenDraft(live)) return true; setFailure(ASK_TAKE_BACK_COPY.dropDraftFailed); return false; },
     canReturn: () => discardedDraft.held() !== null, bringBack: () => bringBackDraft() !== null, isReturning: () => restoringRef.current,
   });
-  const setRun = useSetRun(() => photosMeant(false));
+  const setRun = useSetRun(() => photosMeant(false)), webRefusal = useWebAskRefusal({ documentId: currentDocumentId, hideEditorPanels: hubOpen, onShowEditorPanels: showEditorPanels, readDocument: () => useEditorStore.getState().document, readPhotoStatistics: () => sessionRef.current?.peekPhotoStatistics?.() ?? null, samplePhotoPixels: () => actionsRef.current?.sampleMergedPixels?.(128) ?? null, readHasDraft: () => view?.currentDraft !== null && view?.publication !== 'committed', readCommands: () => commandCatalog.getCommands(), readEarlierKeep, runSet: (intent, label) => { changeDraft({ text: '', context: null }); void askSet.startSetDraft(intent, recordSetSubmission(label, true)); }, runPhoto: (words, label) => { changeDraft({ text: '', context: null }); pickedInput.current = { text: words, meta: { via: 'picked', label } }; askInput({ type: 'submit', text: words, context: sessionRef.current?.client.getView().inputContext ?? null }); }, runSimplerPhoto: wish => { const live = sessionRef.current; live?.subjectBackground?.allowSimplerCutoutForNextTurn?.(); changeDraft({ text: '', context: null }); const liveView = live?.client.getView(), ctx = liveView?.inputContext ?? null; askInput(liveView?.actions.steer.enabled && ctx !== null ? { type: 'steer', text: wish, context: ctx } : { type: 'submit', text: wish, context: ctx }); } });
+  const onSettledWebRefusal = ({ messageId, wish, reason, dismissDraft, simplerCutout }: Readonly<{ messageId: string; wish: string; reason: 'cutout' | 'remove-and-fill' | 'find-by-name' | 'missing-road'; dismissDraft: boolean; simplerCutout?: boolean }>) => { const live = sessionRef.current; if (dismissDraft && live?.client.getView().currentDraft) live.client.dispatch({ type: 'dismiss-preview' }); setInstantUnserved(null); setFailure(null); setSubjectSourceFailure(null); setMessages(current => current.filter(entry => entry.id !== messageId)); if (draftRef.current.text.trim() === '') publishDraft({ text: wish, context: live?.client.getView().inputContext ?? null }); webRefusal.refusePhoto(wish, reason, simplerCutout === true); };
   const newAskDoor = useNewAskDoor({ box: draft.text, photo: currentDocumentId, photosMeant: () => photosMeant(false), commands: () => commandCatalog.getCommands(), servesHere: text => { const open = photoNow(); return onDeviceServes(text) && !(open !== null && !looksForThing(text) && askOnlyAsksBackV1(text, open, sessionRef.current?.peekPhotoStatistics?.() ?? null)); }, byHand: text => hand.takes(text), isSetInPart: text => isSetDoneInPart(setRequestFor(text)),
     hasOwnWork: () => draftWaits || liveEngineKeep || generalImageOpen || hand.running !== null || acknowledgedRef.current !== null || askSet.view.open && !askSet.view.settled, view, say: line => { if (mounted.current) setFailure(line); }, emptyBox: (sent) => { if (mounted.current && draftRef.current.text === sent) changeDraft({ text: '', context: null }); } });
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
     localFrameAttempt.current?.abort();
+    if (!NOT_A_NEW_TURN.has(input.type)) webRefusal.clear();
     // Words that mean an added image, with none to go, stay in the box.
     if ((input.type === 'submit' || input.type === 'steer') && !generalImageOpen
       && imageIsMissing(input.text, liveEngineKeep && engineSendFor(input.text) === 'usual')) { askForReference(currentDocumentId, input.text, draftRef.current.text); return; }
@@ -2349,19 +2343,23 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         return;
       }
       if (isHoldWhy(input.text)) { answerHoldWhy(input.text); return; }
-      if ([askSet.hearAimed, askSet.hearWhich].some(hear => hear(input.text, () => recordSetSubmission(input.text, true)))) return { code: 'accepted' as const };
+      if (askSet.hearAimed(input.text, () => recordSetSubmission(input.text, true)) || askSet.hearWhich(input.text, () => recordSetSubmission(input.text, true), webRefusal.tryRefuseSet)) return { code: 'accepted' as const };
       if (projectWorkspace && askProjectExportRequest(input.text)) { requestProjectExport(input.text); return; }
       if (input.type === 'submit' && projectWorkspace?.thread && reviseProjectLook(input.text)) return { code: 'accepted' as const };
-      if (isNonPhotoRequest(input.text) && !newAskDoor.takesWork(input.text)) return onInput(input, scopeSettled, expectedSession);
+      if (isNonPhotoRequest(input.text) && !newAskDoor.takesWork(input.text) && !webRefusalClaimsWork(input.text, currentDocumentId !== null)) return onInput(input, scopeSettled, expectedSession);
       const projectWords = projectSetWords(input.text);
       if (projectWords) {
-        if (projectWords.request && askSet.view.open && !setTakesWords()) askSet.close();
-        const reply = recordSetSubmission(input.text, projectWords.request?.engineStepWords === null);
-        if (!projectWords.request) { reply(ASK_SET_REVIEW_COPY.nothingToRepeat, false); return { code: 'accepted' as const }; }
-        const intent = projectWords.request;
-        if (projectWords.kind === 'repeat') void askSet.startSetDraft(intent, reply);
-        else if (projectWords.kind === 'match') startSetToMatch(projectWords, input.text, reply);
-        else startSetOnPhotosThatLook(projectWords.looks, intent, reply);
+        const runProjectSet = () => {
+          if (projectWords.request && askSet.view.open && !setTakesWords()) askSet.close();
+          const reply = recordSetSubmission(input.text, projectWords.request?.engineStepWords === null);
+          if (!projectWords.request) { reply(ASK_SET_REVIEW_COPY.nothingToRepeat, false); return; }
+          const intent = projectWords.request;
+          if (projectWords.kind === 'repeat') void askSet.startSetDraft(intent, reply);
+          else if (projectWords.kind === 'match') startSetToMatch(projectWords, input.text, reply);
+          else startSetOnPhotosThatLook(projectWords.looks, intent, reply);
+        };
+        if (projectWords.request && projectWords.kind !== 'match' && webRefusal.tryRefuseSet(input.text, projectWords.request, runProjectSet)) return { code: 'accepted' as const };
+        runProjectSet();
         return { code: 'accepted' as const };
       }
       const noChangeReply = directNoChangeReply(input.text);
@@ -2430,8 +2428,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         void preparePhotoRequests(previousLook.requests, true, input.text, { reuseLook: previousLook });
         return;
       }
-      const liveSetContext = detectAvailableAskSetContext();
-      const effectiveSetCount = Math.max(availableSet.availableCount, liveSetContext.availableCount);
+      const effectiveSetCount = Math.max(availableSet.availableCount, detectAvailableAskSetContext().availableCount);
       if (!ownEarlierKeep && askSet.view.open && routeWordsOverOpenSet({
         text: input.text, askSet, hasOpenDocument: currentDocumentId !== null, singlePhotoInEditor,
         availableSetCount: effectiveSetCount, generalImageTasksAvailable, isMounted: () => mounted.current,
@@ -2440,19 +2437,16 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (!ownEarlierKeep && effectiveSetCount > 0) {
         const rawCompiled = readAskSetRequest(input.text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: effectiveSetCount });
         const compiled = usableSetRequest(rawCompiled, input.text), which = isSetDoneHere(compiled) || currentDocumentId !== null ? 'earlier' : newAskDoor.which(input.text, pickedInput.current !== null);
-        if (compiled && which === 'earlier') { void askSet.startSetDraft(compiled, recordSetSubmission(input.text, compiled.engineStepWords === null)); return { code: 'accepted' as const }; }
-        if (rawCompiled && which === 'earlier') return replyWithoutEdit(input, ASK_UNREADABLE_REPLY);
+        if (compiled && which === 'earlier') { const runSet = () => launchSetRequest(input.text, compiled); if (!webRefusal.tryRefuseSet(input.text, compiled, runSet)) runSet(); return { code: 'accepted' as const }; }
+        if (rawCompiled && which === 'earlier') return currentDocumentId === null && webRefusal.tryRefuseProjectUnserved(input.text) ? { code: 'accepted' as const } : replyWithoutEdit(input, ASK_UNREADABLE_REPLY);
       }
       // "Download the photos" on a project page: the turn is recorded, and its button opens the project's own Export.
       if (projectWorkspace && currentDocumentId === null && sureCommands(commandCatalog.getCommands(), input.text).some(isSwitchedProjectCommandTwin)) return replyWithoutEdit(input, ASK_UNREADABLE_REPLY);
+      if (currentDocumentId === null && effectiveSetCount > 0 && webRefusal.tryRefuseProjectUnserved(input.text)) return { code: 'accepted' as const };
       const which = newAskDoor.which(input.text, pickedInput.current !== null); if (which !== 'earlier') return newAskDoor.take(input.text, which);
       if (askSet.view.open && askSet.view.settled) askSet.close();
       if (generalImageTasksAvailable && !generalImageOpen && currentDocumentId && (isExplicitImageEngineRequest(input.text) || isGlassRealismEdit(input.text))) {
-        retireInitialRequest();
-        setInstantUnserved(null);
-        setFailure(null);
-        recordMessage(input.text, undefined, 'engine');
-        changeDraft({ text: '', context: null });
+        retireInitialRequest(); setInstantUnserved(null); setFailure(null); recordMessage(input.text, undefined, 'engine'); changeDraft({ text: '', context: null });
         // Naming the engine is the person's own request; glass realism is Ask's routing, so its hand-off may be held.
         openEngine(input.text, isExplicitImageEngineRequest(input.text) ? 'person' : 'automatic', 'recorded');
         return { code: 'accepted' as const };
@@ -2461,6 +2455,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       // A selection changes nothing of the photo, and Clean Up a Page shows its result first, so both happen on Send.
       const inPlace = currentDocumentId && !projectScopeId && !generalImageOpen ? readInPlaceWish(input.text) : null;
       if (inPlace && !(view?.currentDraft && view.publication !== 'committed') && !(inPlace.kind === 'select' && namesALayer(inPlace.noun))) {
+        if (inPlace.kind === 'select' && inPlace.what === 'thing' && canRefuseInWebBrowser()) { webRefusal.refuse(input.text, 'find-by-name', null); return { code: 'accepted' as const }; }
         const answer = recordSetSubmission(input.text); void carryOutInPlace(inPlace, actions, (line, isChanged = false) => answer(line, isChanged, undefined, undefined, isChanged));
         return { code: 'accepted' as const };
       }
@@ -3287,7 +3282,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       {hostStatusInConversation ? null : hostStatusNotice}
       {documentWorkspace.batchControls}
       <AskExperience {...askHostHooks} onGoBack={goBackToNamedStep} canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectRequest} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} refusalCauseLine={refusalCauseLine} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askSurfaceInput} onInputMeta={meta => { announcedMeta.current = meta; }}
-        handTurn={setRun.turn ?? hand.turn} discardedDraft={hand.discarded ?? askHostHooks.discardedDraft} acknowledged={hand.running ?? (acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: findingProduct ? ASK_COPY.findingProduct : COPY.firstRequestWorking, onStop: stopFirstRequest } : null)} checkingPhoto={checking && currentDocumentName !== null} displayInterrupted={displayLost} findingProduct={findingProduct}
+        handTurn={setRun.turn ?? hand.turn} webRefusal={webRefusal.turn} webCutoutRefused={session?.subjectBackground?.isWebCutoutRefused?.() === true} onWebRefusal={canRefuseInWebBrowser() ? onSettledWebRefusal : undefined} discardedDraft={hand.discarded ?? askHostHooks.discardedDraft} acknowledged={hand.running ?? (acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: findingProduct ? ASK_COPY.findingProduct : COPY.firstRequestWorking, onStop: stopFirstRequest } : null)} checkingPhoto={checking && currentDocumentName !== null} displayInterrupted={displayLost} findingProduct={findingProduct}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
           announcement: draftReplacement.state.noticeRevision === displayView.viewRevision ? draftReplacement.state.notice : null,

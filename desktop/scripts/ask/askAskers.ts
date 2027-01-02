@@ -71,7 +71,7 @@ export function planAsker(desk: string, paidBy: SignIn | null = null, effort: Wr
   let hasAnswered = false, mayHaveCost = false, planUsd = 0;
   const { ask, fail, trouble } = kept(async (one, signal) => {
     const late = AbortSignal.timeout(ASK_MS), model = one.model === 'lead' && paidBy === 'plan' ? STRONGEST : modelOf(one.model);
-    try { const { ms, text, usd } = await sends[one.model](one, AbortSignal.any([signal, late])); hasAnswered = true; planUsd += usd; return { text, ms, usd: 0, by: one.model }; } catch (error) {
+    try { const { ms, text, usd } = await sends[one.model](one, AbortSignal.any([signal, late])); hasAnswered = true; planUsd += usd; return { text, ms, usd: 0, by: one.model, model }; } catch (error) {
       const why = late.aborted ? 'timeout' : planTrouble(error, model);
       if (!COST_NOTHING.has(why)) mayHaveCost = true;
       if (signal.aborted) throw error;
@@ -103,7 +103,7 @@ export function keyAsker(key: string, mostUsd: number, deps: KeyDeps, desk: stri
     const from = Date.now(), content = inPlaces(words, await Promise.all(pictures.map(jpeg)));
     const got = await askByKey(deps, key, { model: modelOf(model), effort: model === 'large' ? effort : 'low', system: page, content }, purse, signal, ASK_MS);
     ownUsd += got.usd;
-    if (got.is === 'answer') return { text: got.text, usd: got.usd, ms: Date.now() - from, by: model, ...(got.tokens ? { tokens: got.tokens } : {}) };
+    if (got.is === 'answer') return { text: got.text, usd: got.usd, ms: Date.now() - from, by: model, model: modelOf(model), ...(got.tokens ? { tokens: got.tokens } : {}) };
     if (got.usd > 0) isGuess = true;
     // Broken off on the way, it may have been paid all the same: whoever keeps the record hears how much.
     if (signal.aborted) throw Object.assign(new DOMException('The question was broken off.', 'AbortError'), { usd: got.usd });
@@ -144,7 +144,7 @@ export function googleKeyAsker(key: string, mostUsd: number, deps: KeyDeps, desk
     ownUsd += got.usd;
     if (got.is === 'answer') {
       if (got.isGuess) isGuess = true;
-      return { text: got.text, usd: got.usd, ms: Date.now() - from, by: model, ...(got.tokens ? { tokens: got.tokens } : {}) };
+      return { text: got.text, usd: got.usd, ms: Date.now() - from, by: model, model: GEMINI_HELIUM_MODEL, ...(got.tokens ? { tokens: got.tokens } : {}) };
     }
     if (got.usd > 0) isGuess = true;
     if (signal.aborted) throw Object.assign(new DOMException('The question was broken off.', 'AbortError'), { usd: got.usd });

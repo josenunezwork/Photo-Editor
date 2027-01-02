@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 
 from .check._pixels import strips
+from .edges import kept
 
 CELLS, ROOM, REACH, TURNS = 300, 1.15, 0.8, (0, 45, 90, 135)
 """The part around the thing is so many cells long and reaches so far past it, in lengths of the thing. A shadow reaches no farther than `REACH`."""
@@ -91,6 +92,7 @@ def _on_lines(colors, is_free, far, near, turn):
     return home(says), home(seen), home(varies)
 
 
+@kept
 def _shadow_of(img, mask):
     """In cells: where the shadow lies, nowhere if there is none, and how much light is missing in each; then where that part begins, and pixels to a cell. None for so small a thing."""
     around = _part_around(mask)

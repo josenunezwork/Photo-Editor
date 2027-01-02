@@ -12,7 +12,14 @@ import { graphicsRun } from './graphicsModels';
 
 export const largeFillAt = (): FileAt => ({ path: join(localModelCacheDirectory(), `big-lama-${LARGE_FILL_KEPT_SHA256.slice(0, 12)}.bin`), byteLength: lamaLayout().byteLength, sha256: LARGE_FILL_KEPT_SHA256 });
 
-export interface DeskLargeFill { /** Asked before each call: it may be brought in the middle of a wish. */ readonly isHere: () => boolean; /** Throws where it does not run. */ readonly draw: (view: Parameters<DrawView>[0], signal: AbortSignal) => ReturnType<DrawView> }
+export interface DeskLargeFill {
+  /** Asked before each call: it may be brought in the middle of a wish. */
+  readonly isHere: () => boolean;
+  /** False where nothing can bring it, so that nobody is told how. In the Mac app the desk opens no page for the graphics chip (buildDeskHost.mjs answers for this file). */
+  readonly canBring?: boolean;
+  /** Throws where it does not run. */
+  readonly draw: (view: Parameters<DrawView>[0], signal: AbortSignal) => ReturnType<DrawView>;
+}
 const run = graphicsRun(() => ({ is: 'fill', files: [largeFillAt()] }));
 export const largeFillHere: DeskLargeFill = {
   isHere: () => { const { byteLength, path } = largeFillAt(); try { return statSync(path).size === byteLength; } catch { return false; } },

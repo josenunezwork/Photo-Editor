@@ -13,7 +13,7 @@ import { ANEW_FROM_THERE, ANY_STAGE, programSaid, rewritten, stagesFrom, TAKEN_O
 import { deskGuide } from './deskGuide';
 import { MOST_LOOKS, MOST_MEND_QUESTIONS, PROGRAM_MS, type MendQuestions } from './deskLimits';
 import type { DeskTools } from './deskToolsPort';
-import type { CellLimits, EndFault, StageLeft } from './kernelProcess';
+import type { CellLimits, EndFault, Shown, StageLeft } from './kernelProcess';
 import { changedBy, isNamedStage, namesSetIn, namesUsedLater, pastLook, programIn, stageIn, stagesOf, type ProgramStage } from './programStages';
 import { noFile } from './forPerson';
 import { openPyDesk, type CellResult, type Unchecked } from './pyDesk';
@@ -28,8 +28,8 @@ export interface TryMade { readonly files: readonly string[]; readonly note: str
 /** What speaks against a try, as of now. `doubts` in words for the person; those that a check or a look found stand in `findings` too. */
 export interface TryChecked { readonly files: readonly string[]; readonly doubts: readonly string[]; readonly findings: readonly Finding[]; readonly ownDoubts: readonly string[] }
 
-/** `path`: where the runner keeps it. `name`: as the program calls it. */
-export interface StagePicture { readonly path: string; readonly name: string; readonly stage: number; /** As large as it is in the program; the file is smaller. */ readonly width: number; readonly height: number }
+/** `path`: where the runner keeps it. `large`: the same picture for the person's screen, where it was asked for. `name`: as the program calls it. */
+export interface StagePicture { readonly path: string; readonly large?: string; readonly name: string; readonly stage: number; /** As large as it is in the program; the file is smaller. */ readonly width: number; readonly height: number }
 export interface OneGoAsk {
   readonly wish: string;
   readonly photos: readonly string[];
@@ -47,6 +47,8 @@ export interface OneGoAsk {
   readonly onChecked?: (checked: TryChecked) => void;
   /** Told of the small picture that a stage left, as soon as it is there. Never of a mask: that is no picture to a person. */
   readonly onLeft?: (left: StagePicture) => void;
+  /** Of a picture this large `onLeft` also gets a `large` one, which goes to no model. */
+  readonly largeFor?: Shown;
   readonly limits?: Partial<CellLimits>;
   readonly env?: string;
   /** `look`: written again also for a doubt of the look at the end. Without a word it is so where the model that leads writes: most of its second tries were better, and those of the smaller one were not. */
@@ -64,7 +66,7 @@ export interface OneGoEnd {
   readonly files: readonly string[];
   readonly note: string;
   readonly doubts: readonly string[];
-  /** What its writer wants the person to look at, beside whatever `end` is. It is the word of the one who made it: nothing is written again for it, and no larger model asked. */
+  /** What its writer wants the person to look at, beside whatever `end` is, and what a look says that is no doubt. It is a word of the model: nothing is written again for it, and no larger model asked. */
   readonly remarks?: readonly string[];
   /** Where it is `done`: what shows only on a close search, as the looks said it. It stands in `note`, too. */
   readonly small?: string;
@@ -157,7 +159,7 @@ export function mainOf(findings: readonly [Finding, ...Finding[]]): Finding {
 /** What no look has settled. */
 const ownDoubtsOf = ({ doubted }: Made, { settled = [] }: Pick<Judged, 'settled'>): readonly string[] => doubted.filter((_, n) => !settled.includes(n)).map(({ said }) => said);
 const endOf = (made: Made, judged: Judged, brokeOff = ''): OneGoEnd => {
-  const { files, note, remarks: all } = made, remarks = all.length ? { remarks: all } : {}, { findings, isCloseOnly, notSeen, unseen } = judged, found = findings.map(({ why }) => why), others = [...ownDoubtsOf(made, judged), unseen ?? '', notSeen.length ? `Nobody looked at ${notSeen.join(', ')}.` : '', brokeOff].filter(Boolean);
+  const { files, note } = made, all = [...made.remarks, ...judged.remarks ?? []], remarks = all.length ? { remarks: all } : {}, { findings, isCloseOnly, notSeen, unseen } = judged, found = findings.map(({ why }) => why), others = [...ownDoubtsOf(made, judged), unseen ?? '', notSeen.length ? `Nobody looked at ${notSeen.join(', ')}.` : '', brokeOff].filter(Boolean);
   if (isCloseOnly && !others.length) { const small = found.join(' '); return { end: 'done', files, note: [note, `One thing to know. ${small}`].filter(Boolean).join('\n\n'), doubts: [], small, question: null, ...remarks }; }
   const doubts = [...found, ...others];
   return { end: doubts.length ? 'in doubt' : 'done', files, note, doubts, question: null, ...remarks };
@@ -180,13 +182,13 @@ function oneStageSaid(wish: string, program: readonly ProgramStage[], at: number
   ].join('\n\n');
 }
 
-export async function goInOneGo({ ask: send, before: earlier = [], env, folder: asked, limits, mendQuestions = MOST_MEND_QUESTIONS, onChecked = () => undefined, onLeft = () => undefined, onMade = () => undefined, onStep = () => undefined, photos, redoFor, signal, texts = [], tools, wish }: OneGoAsk): Promise<{ readonly end: OneGoEnd; readonly record: Readonly<GoRecord>; readonly made: OneGoMade | null }> {
+export async function goInOneGo({ ask: send, before: earlier = [], env, folder: asked, largeFor, limits, mendQuestions = MOST_MEND_QUESTIONS, onChecked = () => undefined, onLeft = () => undefined, onMade = () => undefined, onStep = () => undefined, photos, redoFor, signal, texts = [], tools, wish }: OneGoAsk): Promise<{ readonly end: OneGoEnd; readonly record: Readonly<GoRecord>; readonly made: OneGoMade | null }> {
   await mkdir(join(asked, 'tries'), { recursive: true });
   const folder = await realpath(asked), photoNames = photos.map((path) => basename(path)), own = env ? { env } : {};
   if ((await readdir(join(folder, 'tries'))).length) throw new Error('This folder holds a run already.');
   const record: GoRecord = { is: 'creative-gates-one-go', version: 1, wish, ran: [], program: [], goals: [], findings: [], facts: [], broken: [], redos: [], answers: [], brokeOff: null, end: null };
   const save = (): Promise<void> => writeFile(join(folder, 'go.json'), `${JSON.stringify(record, null, 1)}\n`);
-  const opening = openPyDesk({ folder, photos: [...photos, ...texts], tools, signal, isStaged: true, limits: { ms: PROGRAM_MS, ...limits }, ...own }), reading = deskGuide(env, 'writer', signal);
+  const opening = openPyDesk({ folder, photos: [...photos, ...texts], tools, signal, isStaged: true, ...(largeFor ? { largeFor } : {}), limits: { ms: PROGRAM_MS, ...limits }, ...own }), reading = deskGuide(env, 'writer', signal);
   const [guide, desk] = await Promise.all([reading, opening]).catch(async (error: unknown) => { await opening.then((one) => one.close(), () => undefined); throw error; });
 
   const isToolTaint = (error: unknown): boolean => error instanceof NoAnswer && 'why' in error && error.why === 'tool-attempted';
@@ -209,7 +211,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     }
   };
   let writer: 'small' | 'large' | 'lead' = 'large';
-  const write = async (about: Question['about'], said: readonly Said[]): Promise<string> => { signal.throwIfAborted(); const answer = await ask({ to: 'writer', about, page: guide, said }, signal); writer = answer.by ?? writer; return answer.text; };
+  const write = async (about: Question['about'], said: readonly Said[]): Promise<string> => { signal.throwIfAborted(); const answer = await ask({ to: 'writer', about, page: guide, said }, signal); writer = answer.by ?? writer; await desk.addWriter(guide, answer.model); return answer.text; };
 
   /** Questions for a mend so far. */
   const used = { crash: 0, redo: 0 };
@@ -277,7 +279,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
       live.push({ stage, isGood: trouble === null, result });
       record.ran.push({ stage: at, title: stage.title, code: stage.code, cell: result.cell, printed: result.printed, why: trouble, ms: result.ms, picture: left?.seen?.file ?? null, look, views: isPassed ? [] : result.views.map(({ file }) => file) });
       if (result.goals) record.goals = result.goals;
-      if (trouble === null && left?.seen && !left.seen.isMask) onLeft({ path: join(folder, 'views', left.seen.file), name: left.seen.name, stage: at, width: left.seen.width, height: left.seen.height });
+      if (trouble === null && left?.seen && !left.seen.isMask) onLeft({ path: join(folder, 'views', left.seen.file), ...(left.seen.large ? { large: join(folder, 'views', left.seen.large) } : {}), name: left.seen.name, stage: at, width: left.seen.width, height: left.seen.height });
       await save();
       if (trouble !== null) {
         const printed = result.printed.trim() ? `It printed:\n${result.printed.slice(-1500)}\n\n` : '';

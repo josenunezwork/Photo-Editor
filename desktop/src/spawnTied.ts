@@ -23,6 +23,8 @@ export function spawnTied<Beside extends 'ignore' | 'inherit' | 'pipe'>(command:
   child.once('exit', (code) => {
     more.signal?.removeEventListener('abort', letGo);
     try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* None of them is left. */ }
+    // A command that is ended in its first milliseconds may leave a shell that was born a moment too late for this kill. It waits at the pipe, and `close` for the pipe.
+    letGo();
     if (code === NOT_THERE) child.emit('error', Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' }));
   });
   return child as ReturnType<typeof spawnTied<Beside>>;

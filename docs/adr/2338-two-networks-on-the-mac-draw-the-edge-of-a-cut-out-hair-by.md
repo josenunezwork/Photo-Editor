@@ -3,7 +3,7 @@
 Decided by the lead, 31 December 2026, and on 1 January 2027 that a finer edge has to win or stay out. The rules around the networks were decided by the lane that built them.
 It adds to [the cut-out that brings its own colors](2312-a-cut-out-in-the-python-desk-brings-its-own-colors-at-the.md) and to
 [the app's tools at the Python desk](2315-a-program-at-the-python-desk-may-call-the-app-s-tools-for.md).
-Off: `cg.cutout` does not ask for it yet. That comes as a tool of its own, once the new cutter is in.
+Since 1 January 2027 `cg.cutout` asks for it. What holds for a mask that two models settled, and for one that a program drew, stands in [the joining](draft-edgejoin.md).
 
 **Why.** The cut-out of the Python desk has the edge of a mask that was found in a small picture of the photo. Around fur, hair, threads and feathers it takes ground along or cuts hairs off.
 Five ways were laid before two judges who did not know which was which, on 13 photos with a hard edge. The one that is built here stood before today's cut in 12 of the 13 with both judges. One other did as well and came first a little more often, but
@@ -16,7 +16,8 @@ basket had become half clear, the strings of a violin came in dashes, a flower h
   thing in a square of 1024 pixels, the other (ViTMatte small) at hair and threads in full size, square by square.
 - The rules lie in `desktop/python/finer_edge.py`. The mask stays the judge of what the thing is. The networks are asked near its edge; farther out only for strands, and for a small part in the thing's own colors that the mask had missed.
   What they draw is taken where the photo speaks for it (below), and everywhere else the mask's own edge stays.
-- Once the networks drew the edge, what was said against the mask's old rim is taken back (`doubtsLeft`), and only what speaks against the thing itself stays. `cg.cutout` looks at the new rim with its own check, as at any other.
+- Once the networks drew the edge, what was said against the mask's old rim is taken back (`redrawn`), but for what holds for the line of the new one as well (the joining), and only what speaks against the thing itself stays. `cg.cutout` looks at the
+  new rim with its own check, unless the first network sees the same thing.
 - It runs in a process of its own beside the desk's lock, because that lock refuses the graphics chip. The process cannot reach the net, works on one photo, and ends. One network is in memory at a time. Two runs wait for one another.
 - `npm run desk:edges` brings the networks. It says from where and how much, and fetches only after a yes, by the code that the app fetches its models with. The makers' files (548 MB) come from their own pages on `huggingface.co`, each at
   one version of the page, and are taken only with the right length and SHA-256. On the Mac they are put together for Core ML without PyTorch (`buildNetwork.ts`). 562 MB stay, in the folder of the models of the command line. `--from`
@@ -56,6 +57,16 @@ mask and 161 plainly worse. A place is a square of 2.5 %; plainly means that its
 | Hair is no piece: .15 of it is hairy, and it explains more than half | only 3,306 better | wool, a pelt, a dog |
 | Neighbors: taken from .2 on, all of it from .8 | 458 worse | pale fur, grass, wool |
 
+Three more were tried with the masks of the new cutter, later on the same day, and are left out. Each had been made for one photo and looked right there, so each was tried on things of its own kind, drawn with a known cover: dots, lace and holes,
+pale keys and fields, pale wires, hair. None of them helped in three unlike ones. First 106 pictures with the new cutter's masks, then 72 masks whose openings had been closed by script, as the cutter before closed them. In brackets by how
+many pixels the sum of the errors changed.
+
+| Left out | Made for | New cutter: better in | worse in | Closed openings: better in | worse in |
+|---|---|---|---|---|---|
+| A small opening stays shut where the thing shows the same color right beside it | 21 pale dots in the rim of a turntable | 1 (439): hair, no dots | none | 1 (146) | none |
+| Thick openings in the midst of the thing make up .15 of it at most | the pale keys of a remote control | 1 (57,883): the remote control itself; not a chessboard, a piano, a keyboard | none | none | 4 (374,733): a lattice, a chair, a pale chair, crochet |
+| A stretch that is half clear all over is no hair where the thing and its ground are nearly of one color | white wires of a basket on white | none | 2 (1,410): blond hair on beige, a pale cable | 3 (689) | 3 (547) |
+
 What speaks for the new edge was held against the same pictures: without the photo's word 3,945 places come out better, without hair 2,533; without the soft edge 506 slightly better ones are gone (a pouch on sand, a soft cup, a bottle on a
 beach), and without the half clear places the cracks in a lamp's shade, in a vase and in frayed cloth stay.
 
@@ -64,7 +75,8 @@ beach), and without the half clear places the cracks in a lamp's shade, in a vas
   made with these photos in sight, so this is no proof for others. Three limits came after that look; the places that they changed in these photos were looked at enlarged, and none is worse.
 - *Pictures that the rules had not seen:* 23 drawn ones with a known cover. The error, as the sum of the differences in thousands, goes from 386.5 to 258.4 with the rules that were built first and to 268.5 now; 1,043 places came out plainly
   worse, and 15 do now; 8 pictures were worse as a whole, and none is. The price: 2,821 places were plainly better, and 1,928 are. Of 20 real photos, sides mixed, 8 were better, 2 the same, 2 level or slightly worse and 4
-  refused, and the others had come cut out. One of the two, a turntable whose dots had opened, is mended since by a limit that was made for fur.
+  refused, and the others had come cut out. One of the two was a turntable with pale dots in its dark rim, some of which had opened. That was first called mended, and it was not: two versions of the rules had been held against one another,
+  and the 21 dots that were open in both stood in no list. They still fade: a rule of their own was left out (above). The one for settled openings (the joining) keeps most of them.
 - *The seven photos of the trial,* with the mask of the app's stronger cutter. First the error in thousands, in brackets the cover that is lost of what is surely the thing:
 
 | | the mask | rules of the trial | now |
@@ -79,6 +91,15 @@ beach), and without the half clear places the cracks in a lamp's shade, in a vas
 
 - With the mask that `cg.cutout` has today, the same seven go from 134.7 to 61.2, 59.3 to 48.1, 94.1 to 20.0, 184.6 to 114.1 and 84.1 to 54.5. Two stay bad, 4096.7 to 4031.1 and 1118.5 to 904.9: that mask had lost the shawls and the green
   hair, and the networks do not bring back what the mask does not know.
+- *With the real masks of the new cutter,* as it was that morning, 169 drawn pictures with a known cover, the error in thousands. First all of them, then without 5 pairs of glasses and a vase of clear glass: the new cutter fills what is clear, and an edge cannot mend that.
+
+| | the cutter before | and the edge | the new cutter | and the edge |
+|---|---|---|---|---|
+| 169 pictures | 2,884 | 2,390 | 2,366 | 2,166 |
+| 163 without the glasses | 2,556 | 2,063 | 1,602 | 1,402 |
+
+  On the new masks the edge is better in 96 pictures, level in 70 and worse in 3: the remote control, whose pale keys open (the joining keeps them shut), and slightly an electric guitar and a white carton on white. On a Mac with other work on it a new photo took the
+  new cutter 5 to 7 s and the edge 2.5 to 3.1 s more at 2 megapixels, 8 and 3.6 s at 12, and 11 and 3.7 s at 24. They take turns, so the memory does not add up: 4.7 to 5.1 GB for the cutter alone, 4.8 GB for both, and 5.4 GB at 24 megapixels.
 - *White wire on a pale, a light gray and a gray ground,* 9 pixels thick: 84 % of its cover was left on the pale one, and all of it is now.
 - The app's own sample photos: on the lamp today's mask has a bite in the lower rim of the shade, and the networks close it. Four of eleven masks of the running shoe had lost the clear sole, and stay without it.
 - On a calm Mac with an M5 Ultra, both processes new: 2.3 to 2.6 s and 3.5 GB at 2 megapixels, 3.9 to 4.9 s and 3.7 GB at 12, 6.3 s and 4.1 GB at 24, 6.5 s and 5.5 GB at 48. The first call after the networks came takes up to 15 s. Once,
@@ -93,8 +114,6 @@ network made from them nobody has decided. The numbers are not in this repositor
 lie here were made.
 
 **Known and left open.**
-- The call in `cg.cutout`: a tool `edge` of the desk, asked at one place for whatever becomes a cut-out. A mask that a program draws itself is to come this way, too, and may be meant to end where the photo shows no edge: what holds for those
-  is decided with the call.
 - The light of the old ground on the thing is no matter of its edge: the clear sole of the shoe keeps the green that it has in the photo.
 - The packed Mac app has neither the helper nor the command. It is to offer them as a download that asks first.
 - The Neural Engine was not tried, nor another Mac than one with an M5 Ultra.
