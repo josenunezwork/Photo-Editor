@@ -7,10 +7,10 @@ from . import selfcheck
 from .asked import made
 from .edges import box_of
 from .groundfill import _lay_grain
-from .layout import MOST_SIDE, _whole, area, sized
+from .layout import MOST_SIDE, PLAIN_ENLARGED, _whole, sized
 from .masks import is_place
 from .pictures import mask as held
-from .pictures import picture, place
+from .pictures import picture, place, said_shape
 from .told import WrongCall, told
 
 TURNS = {'left': 1, 'top': 2, 'right': -1, 'bottom': 0}
@@ -26,8 +26,10 @@ GRAIN, OF_GRAIN, NEAR, LEAST_NEAR = 10, 60, 0.15, 200
 FINE, COARSE, PATTERN, STEP, WITHIN = 0.0012, 0.008, 6, 18, 0.03
 """What is coarser than grain and finer than light is a pattern or a thing, and so much of it shows, in steps of 255; as does a change of the light by the next within that share of the photo. Set on 17 photos:
 plain grounds have 5 and 13 at most, grass, water, sky with wires and the edge of a table 8 or 34 at least."""
+ENLARGE_CAP = 12_000
+"""The largest side the app's enlarged tool accepts."""
 SHOWS = ('The ground at the {} is not plain near ({}, {}) of the photo: only its light goes on from there, and that shows as a blur. '
-         'Leave that side as it is, cut the photo closer, or give the thing a plain ground: cg.shadow(cut, ground=color, at=place).')
+         'Leave that side as it is, cut the photo closer, or give the thing a plain ground: cg.shadow(cut, ground=ground, at=(x, y)).')
 
 
 def _edge(img):
@@ -98,6 +100,66 @@ def _in_middle_of(spot, box):
     return (spot[0] + (spot[2] - spot[0] - bw * scale) / 2, spot[1] + (spot[3] - spot[1] - bh * scale) / 2), scale
 
 
+def _at_box(at, across, down):
+    """A place (x0, y0, x1, y1) inside a page of size `(across, down)`."""
+    if not is_place(at) or not all(np.isfinite(float(one)) for one in at):
+        raise WrongCall(f'at must be a place (x0, y0, x1, y1) on the page, not {said_shape(at) if isinstance(at, np.ndarray) else repr(at)}.')
+    x0, y0, x1, y1 = (int(round(float(one))) for one in at)
+    if x1 <= x0 or y1 <= y0:
+        raise WrongCall(f'at {(x0, y0, x1, y1)} holds nothing. The order is (x0, y0, x1, y1).')
+    if x0 < 0 or y0 < 0 or x1 > across or y1 > down:
+        raise WrongCall(f'at {(x0, y0, x1, y1)} reaches over the page, which is {across} wide and {down} high.')
+    return x0, y0, x1, y1
+
+
+def _shown(img, fx0, fy0, scale, px0, py0, px1, py1, across, down):
+    """The visible part of `img` at `scale`, of exact shape `(py1 - py0, px1 - px0, 4)`."""
+    high, wide = img.shape[:2]
+    vis_w, vis_h = px1 - px0, py1 - py0
+    if scale == 1:
+        x, y = round(fx0), round(fy0)
+        return img[py0 - y:py1 - y, px0 - x:px1 - x]
+    fx1, fy1 = fx0 + wide * scale, fy0 + high * scale
+    ux0, ux1 = max(0.0, (px0 - fx0) / scale), min(float(wide), (px1 - fx0) / scale)
+    uy0, uy1 = max(0.0, (py0 - fy0) / scale), min(float(high), (py1 - fy0) / scale)
+    sx0 = 0 if fx0 >= 0 else max(0, min(wide - 1, int(np.floor(ux0))))
+    sx1 = wide if fx1 <= across else min(wide, max(sx0 + 1, int(np.ceil(ux1))))
+    sy0 = 0 if fy0 >= 0 else max(0, min(high - 1, int(np.floor(uy0))))
+    sy1 = high if fy1 <= down else min(high, max(sy0 + 1, int(np.ceil(uy1))))
+    if scale <= PLAIN_ENLARGED or max((sx1 - sx0 + 2) * scale, (sy1 - sy0 + 2) * scale) <= ENLARGE_CAP:
+        if fx0 < 0:
+            sx0 = max(0, sx0 - 1)
+        if fx1 > across:
+            sx1 = min(wide, sx1 + 1)
+        if fy0 < 0:
+            sy0 = max(0, sy0 - 1)
+        if fy1 > down:
+            sy1 = min(high, sy1 + 1)
+    part = img[sy0:sy1, sx0:sx1]
+    ch, cw = part.shape[:2]
+    fit_x, fit_y = fx0 >= 0 and fx1 <= across, fy0 >= 0 and fy1 <= down
+    rw = vis_w if fit_x else max(vis_w, round(cw * scale))
+    rh = vis_h if fit_y else max(vis_h, round(ch * scale))
+    if min(rw / cw, rh / ch) <= PLAIN_ENLARGED or (rw <= ENLARGE_CAP and rh <= ENLARGE_CAP):
+        big = sized(part, rw, rh)
+        ox = 0 if fit_x else max(0, min(rw - vis_w, px0 - round(fx0 + sx0 * scale)))
+        oy = 0 if fit_y else max(0, min(rh - vis_h, py0 - round(fy0 + sy0 * scale)))
+        return big[oy:oy + vis_h, ox:ox + vis_w]
+    if cw < ENLARGE_CAP and ch < ENLARGE_CAP:
+        by = ENLARGE_CAP / max(rw, rh)
+        ew, eh = min(ENLARGE_CAP, max(cw, round(rw * by))), min(ENLARGE_CAP, max(ch, round(rh * by)))
+        mid = sized(part, ew, eh)
+    else:
+        mid, ew, eh = part, cw, ch
+    mx0 = 0 if fit_x else max(0, min(ew - 1, round((ux0 - sx0) * ew / cw)))
+    mx1 = ew if fit_x else min(ew, max(mx0 + 1, round((ux1 - sx0) * ew / cw)))
+    my0 = 0 if fit_y else max(0, min(eh - 1, round((uy0 - sy0) * eh / ch)))
+    my1 = eh if fit_y else min(eh, max(my0 + 1, round((uy1 - sy0) * eh / ch)))
+    out = cv2.resize(mid[my0:my1, mx0:mx1], (vis_w, vis_h), interpolation=cv2.INTER_CUBIC)
+    out[..., 3] = 255
+    return out
+
+
 @told
 def extend(img, size=None, thing=None, at=None, left=0, top=0, right=0, bottom=0):
     """cg.extend(img, size=(1080, 1920), thing=cut, at=None) -> the photo in that size, its plain ground going on without a seam; nothing is cut out or mirrored. size is needed unless left, top, right or bottom is given: cg.extend(img, bottom=200) adds pixels there, photo untouched. at=(x0, y0, x1, y1) is where the thing (or without thing the photo) fits; result has .box, .ok and .why.
@@ -119,6 +181,9 @@ def extend(img, size=None, thing=None, at=None, left=0, top=0, right=0, bottom=0
         across, down = wide + x + more[2], high + y + more[3]
         if max(across, down) > MOST_SIDE:
             raise WrongCall(f'the result would be {across} wide and {down} high, which is over {MOST_SIDE} pixels.')
+        ox0, oy0, ox1, oy1 = x, y, x + wide, y + high
+        fx0, fy0 = float(x), float(y)
+        px0, py0, px1, py1 = x, y, x + wide, y + high
     else:
         try:
             across, down = (_whole(one, 1, 'each side of size') for one in size)
@@ -128,29 +193,39 @@ def extend(img, size=None, thing=None, at=None, left=0, top=0, right=0, bottom=0
             box = place(thing, (high, wide), 'thing') if is_place(thing) else box_of(held(thing, (high, wide), 'thing'))
             if not box:
                 raise WrongCall('thing is empty: no pixel of it is half covered or more.')
-        free = (AIR if thing is not None else 0)
-        spot = area((across * free, down * free, across * (1 - free), down * (1 - free)) if at is None else at, 'at')
-        if spot[0] < 0 or spot[1] < 0 or spot[2] > across or spot[3] > down:
-            raise WrongCall(f'at {spot} reaches over the page, which is {across} wide and {down} high.')
+        if at is None:
+            mx, my = (round(across * AIR), round(down * AIR)) if thing is not None else (0, 0)
+            spot = (mx, my, across - mx, down - my)
+        else:
+            spot = _at_box(at, across, down)
         (cx, cy), scale = _in_middle_of(spot, box)
-        x, y = round(cx - box[0] * scale), round(cy - box[1] * scale)
-    if scale == 1:
-        px, py, pw, ph = x, y, wide, high
-        shown = img[max(0, -py):down - py, max(0, -px):across - px]
-    else:
-        full_w, full_h = max(1, round(wide * scale)), max(1, round(high * scale))
-        sx0 = max(0, int(np.floor((-x - 2) / scale)) - 1) if x < 0 else 0
-        sx1 = min(wide, int(np.ceil((across - x + 2) / scale)) + 1) if x + full_w > across else wide
-        sy0 = max(0, int(np.floor((-y - 2) / scale)) - 1) if y < 0 else 0
-        sy1 = min(high, int(np.ceil((down - y + 2) / scale)) + 1) if y + full_h > down else high
-        rx0, rx1 = round(sx0 * scale), round(sx1 * scale)
-        ry0, ry1 = round(sy0 * scale), round(sy1 * scale)
-        pw, ph = max(1, rx1 - rx0), max(1, ry1 - ry0)
-        px, py = x + rx0, y + ry0
-        shown = sized(img[sy0:sy1, sx0:sx1], pw, ph)[max(0, -py):down - py, max(0, -px):across - px]
-    out, uneven = _grown(np.ascontiguousarray(shown), [max(0, one) for one in (px, py, across - px - pw, down - py - ph)])
-    doubts = [selfcheck.Doubt('way', SHOWS.format(side if side in ('top', 'bottom') else f'{side} side', *(min(limit - 1, max(0, round((one + max(0, -by)) / scale))) for one, by, limit in zip(near, (x, y), (wide, high)))), None, {}) for side, near in uneven]
-    selfcheck.tell('extend', doubts, out, out)
+        ow = min(spot[2] - spot[0], max(1, round((box[2] - box[0]) * scale)))
+        oh = min(spot[3] - spot[1], max(1, round((box[3] - box[1]) * scale)))
+        ox0 = max(spot[0], min(spot[2] - ow, round(cx)))
+        oy0 = max(spot[1], min(spot[3] - oh, round(cy)))
+        ox1, oy1 = ox0 + ow, oy0 + oh
+        if scale == 1:
+            fx0, fy0 = float(ox0 - box[0]), float(oy0 - box[1])
+            px0, px1 = max(0, ox0 - box[0]), min(across, ox0 - box[0] + wide)
+            py0, py1 = max(0, oy0 - box[1]), min(down, oy0 - box[1] + high)
+        else:
+            fx0, fy0 = cx - box[0] * scale, cy - box[1] * scale
+            fx1, fy1 = fx0 + wide * scale, fy0 + high * scale
+            px0 = 0 if fx0 <= 0 else min(ox0, round(fx0))
+            px1 = across if fx1 >= across else max(ox1, round(fx1))
+            py0 = 0 if fy0 <= 0 else min(oy0, round(fy0))
+            py1 = down if fy1 >= down else max(oy1, round(fy1))
+    shown = _shown(img, fx0, fy0, scale, px0, py0, px1, py1, across, down)
+    sides = (px0, py0, across - px1, down - py1)
+    out, uneven = _grown(np.ascontiguousarray(shown), sides)
+    strips = {'left': (0, 0, sides[0], down), 'top': (0, 0, across, sides[1]), 'right': (across - sides[2], 0, across, down), 'bottom': (0, down - sides[3], across, down)}
+    doubts = [selfcheck.Doubt('way', SHOWS.format(side if side in ('top', 'bottom') else f'{side} side', *(min(limit - 1, max(0, round((one + p0 - f0) / scale))) for one, p0, f0, limit in zip(near, (px0, py0), (fx0, fy0), (wide, high)))), strips[side], {}) for side, near in uneven]
+    if doubts:
+        before = out.copy()
+        hole = np.ones(out.shape[:2], bool)
+        hole[py0:py1, px0:px1] = False
+        before[hole, :3] ^= 128
+        selfcheck.tell('extend', doubts, before, out)
     out = made(out, not doubts, selfcheck.said(doubts), 'extend')
-    out.box = tuple(round(one * scale) + by for one, by in zip(box, (x, y, x, y)))
+    out.box = (ox0, oy0, ox1, oy1)
     return out

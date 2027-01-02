@@ -1,14 +1,16 @@
 """Plain grounds extended without a seam, honest doubts on uneven edges, and the baseline of words. Run: desktop/python/test.sh"""
 import contextlib
 import io
+import types
 import unittest
 from unittest import mock
 
 import cv2
 import numpy as np
+from PIL import Image
 
 import cg
-from cg import layers, layout, lettering, selfcheck
+from cg import layers, layout, lettering, link, selfcheck, shadows
 
 
 def studio(high=360, wide=440, grain=2.5):
@@ -129,12 +131,36 @@ class Extending(unittest.TestCase):
         self.assertEqual(plain_bottom.why, '')
 
         before_heard = len(selfcheck.heard)
-        bad_top, said = quiet(lambda: cg.extend(img, top=80))
+        desk = types.SimpleNamespace(steps=[], cell=2)
+        with mock.patch.object(link, 'desk', desk):
+            bad_top, said = quiet(lambda: cg.extend(img, top=80))
+            ended = selfcheck.end([bad_top], cg.open)
+            other_side = bad_top.copy()
+            other_side[-40:, :, :3] = 0
+            still_on = selfcheck.end([other_side], cg.open)
+            covered = bad_top.copy()
+            covered[:80, :, :3] = 255
+            covered_end = selfcheck.end([covered], cg.open)
         self.assertFalse(bad_top.ok)
         self.assertIn('top', bad_top.why)
         self.assertIn('not plain near', bad_top.why)
+        self.assertIn('cg.shadow(cut, ground=ground, at=(x, y))', bad_top.why)
+        self.assertNotIn('at=place', bad_top.why)
         self.assertIn('not plain near', said)
         self.assertTrue(any(tool == 'extend' for tool, _ in selfcheck.heard[before_heard:]))
+        # Confirmed finding with the extended strip box when kept, still on if edited elsewhere, not on if covered.
+        self.assertEqual(ended[0]['went'], 'on')
+        self.assertTrue(ended[0]['certain'])
+        self.assertEqual(ended[0]['at'], [0, 0, 440, 80])
+        self.assertEqual(still_on[0]['went'], 'on')
+        self.assertNotEqual(covered_end[0]['went'], 'on')
+
+        # The advised cg.shadow(..., at=(x, y)) call passes input validation cleanly.
+        cut = np.zeros((100, 100, 4), np.uint8)
+        cut[25:75, 25:75] = (180, 60, 50, 255)
+        with mock.patch.object(shadows, 'asked', return_value=({'why': '', 'toRight': 0, 'told': None, 'above': 0, 'foot': [25, 75], 'left': 20, 'top': 70, 'width': 60, 'height': 10}, [bytes(600)])):
+            shadowed, _ = quiet(lambda: cg.shadow(cut, ground='#ffffff', at=(20, 20)))
+            self.assertEqual(shadowed.shape, (100, 100, 4))
 
         # Sharp step (like a table edge) at the right side.
         step_img, _ = studio(360, 440)
@@ -142,6 +168,47 @@ class Extending(unittest.TestCase):
         bad_right, _ = quiet(lambda: cg.extend(step_img, right=80))
         self.assertFalse(bad_right.ok)
         self.assertIn('right side', bad_right.why)
+
+    def test_boundary_sizes_keep_box_inside_page_and_cap_enlarged_requests(self):
+        # Tiny/edge sizes where independent rounding previously produced an empty shown slice.
+        plain = np.full((300, 300, 4), (200, 200, 200, 255), np.uint8)
+        tiny_out = cg.extend(plain, size=(1, 1), thing=(8, 274, 226, 294))
+        self.assertEqual(tiny_out.shape, (1, 1, 4))
+        self.assertEqual(tiny_out.box, (0, 0, 1, 1))
+
+        strip_in = np.full((5, 17, 4), (200, 200, 200, 255), np.uint8)
+        strip_out = cg.extend(strip_in, size=(250, 1), thing=(3, 3, 5, 5), at=(28, 0, 54, 1))
+        self.assertEqual(strip_out.shape, (1, 250, 4))
+        self.assertGreaterEqual(strip_out.box[0], 28)
+        self.assertLessEqual(strip_out.box[2], 54)
+        self.assertEqual((strip_out.box[1], strip_out.box[3]), (0, 1))
+
+        # Ordinary size where independent rounding previously pushed out.box[2] to 102 > width 101.
+        rect = np.full((200, 300, 4), (210, 205, 200, 255), np.uint8)
+        fitted = cg.extend(rect, size=(101, 100), thing=(1, 0, 203, 200), at=(0, 0, 101, 100))
+        self.assertEqual(fitted.shape, (100, 101, 4))
+        self.assertEqual(fitted.box, (0, 0, 101, 100))
+
+        # Near-limit enlargement keeps every enlarged tool call within the 12,000 px cap.
+        small = np.full((100, 100, 4), (200, 200, 200, 255), np.uint8)
+        asked_sizes = []
+
+        def capped_asked(tool, args, pics):
+            self.assertEqual(tool, 'enlarged')
+            w, h = args['size']
+            self.assertLessEqual(max(w, h), 12_000)
+            self.assertGreaterEqual(w, pics[0].shape[1])
+            self.assertGreaterEqual(h, pics[0].shape[0])
+            asked_sizes.append((w, h))
+            return {}, (np.ascontiguousarray(cv2.resize(pics[0], (w, h))).tobytes(),)
+
+        with mock.patch.object(layout, 'asked', capped_asked):
+            wide_out = cg.extend(small, size=(11_900, 480), thing=(40, 49, 60, 50), at=(1190, 0, 10_710, 480))
+        self.assertEqual(wide_out.shape, (480, 11_900, 4))
+        self.assertEqual(len(asked_sizes), 1)
+        self.assertLessEqual(max(asked_sizes[0]), 12_000)
+        self.assertGreaterEqual(wide_out.box[0], 1190)
+        self.assertLessEqual(wide_out.box[2], 10_710)
 
     def test_wrong_calls_and_clear_pixels_raise_wrong_call_with_help(self):
         img, _ = studio(120, 140)
@@ -157,6 +224,18 @@ class Extending(unittest.TestCase):
             cg.extend(img, bottom=20, thing=(10, 10, 50, 50))
         with self.assertRaisesRegex(cg.WrongCall, 'reaches over the page'):
             cg.extend(img, size=(200, 200), at=(0, 0, 250, 200))
+        with self.assertRaisesRegex(cg.WrongCall, 'must be a place'):
+            cg.extend(img, size=(200, 200), at=(50, 60))
+        with self.assertRaisesRegex(cg.WrongCall, 'must be a place'):
+            cg.extend(img, size=(200, 200), at=img)
+        with self.assertRaisesRegex(cg.WrongCall, 'must be a place'):
+            cg.extend(img, size=(200, 200), at=Image.fromarray(img))
+        with self.assertRaisesRegex(cg.WrongCall, 'must be a place'):
+            cg.extend(img, size=(200, 200), at=(True, False, 50, 60))
+        with self.assertRaisesRegex(cg.WrongCall, 'must be a place'):
+            cg.extend(img, size=(200, 200), at=(float('nan'), 0, 50, 60))
+        with self.assertRaises(cg.WrongCall):
+            cg.extend(img, size=(200, 200), thing=(True, False, 50, 60))
         with self.assertRaisesRegex(cg.WrongCall, 'thing is empty'):
             cg.extend(img, size=(200, 200), thing=np.zeros((120, 140), np.float32))
         with self.assertRaisesRegex(cg.WrongCall, 'over 30000 pixels'):
