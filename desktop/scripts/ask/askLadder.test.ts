@@ -1,6 +1,5 @@
 /** Who is asked on the ladder, and with whose money. No question leaves this Mac: the claude command, relay and Google stand-in are local. */
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 
@@ -10,6 +9,7 @@ import { usdFor } from '@/lib/automation/askWay/askWay';
 import { GEMINI_HELIUM_MODEL } from '@/lib/automation/provider/providerDefaults';
 
 import { Lanes, type KeyDeps } from '../../../scripts/claudeKey/claudeByKey';
+import type { AgyHeliumOptions } from '../../../scripts/claudeKey/geminiByAgy';
 import { googleUsdFor } from '../../../scripts/claudeKey/geminiByKey';
 import { canTestDesk } from '../pydesk/lockedPython';
 import { agyHeliumAsker, googleKeyAsker, keyAsker, planAsker } from './askAskers';
@@ -21,26 +21,54 @@ import { askPython } from './askPython';
 import { askedIn, helpText, type Asked } from './askWords';
 
 let desk = '';
-const closers: (() => Promise<void>)[] = [];
 beforeEach(() => { desk = mkdtempSync(join(tmpdir(), 'ask-ladder-')); vi.stubEnv('PATH', `${desk}${delimiter}${process.env.PATH ?? ''}`); });
-afterEach(async () => { for (const close of closers.splice(0)) await close(); vi.unstubAllEnvs(); rmSync(desk, { recursive: true, force: true }); });
+afterEach(() => { vi.unstubAllEnvs(); rmSync(desk, { recursive: true, force: true }); });
 
-async function startCollector(): Promise<{ readonly port: number; readonly records: unknown[] }> {
+function startStderrCollector(): { readonly records: unknown[]; readonly onLine: (line: string) => void } {
   const records: unknown[] = [];
-  const server = createServer((req, res) => {
-    const chunks: Buffer[] = [];
-    req.on('data', (c: Buffer) => chunks.push(c));
-    req.on('end', () => {
-      try { records.push(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { /* ignore */ }
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ n: records.length - 1 }));
-    });
-  });
-  await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
-  const addr = server.address();
-  const port = typeof addr === 'object' && addr ? addr.port : 0;
-  closers.push(() => new Promise<void>(done => server.close(() => done())));
-  return { port, records };
+  const pending = new Map<string, string[]>();
+  const onLine = (line: string) => {
+    const match = /^__R:(\d+):(\d+):(\d+):([0-9a-f]*)$/.exec(line.trim());
+    if (!match) return;
+    const [, id, idxStr, totalStr, chunk] = match;
+    const idx = Number(idxStr);
+    const total = Number(totalStr);
+    const parts = pending.get(id!) ?? new Array<string>(total).fill('');
+    parts[idx] = chunk!;
+    pending.set(id!, parts);
+    if (parts.every(p => p.length > 0)) {
+      pending.delete(id!);
+      try { records.push(JSON.parse(Buffer.from(parts.join(''), 'hex').toString('utf8'))); } catch { /* ignore */ }
+    }
+  };
+  return { records, onLine };
+}
+
+const STDERR_REPORT_HELPER = `let __rid = 0;
+const report = (obj) => {
+  const hex = Buffer.from(JSON.stringify(obj), 'utf8').toString('hex');
+  const id = ++__rid;
+  const size = 180;
+  const total = Math.max(1, Math.ceil(hex.length / size));
+  for (let i = 0; i < total; i++) {
+    process.stderr.write('__R:' + id + ':' + i + ':' + total + ':' + hex.slice(i * size, (i + 1) * size) + '\\n');
+  }
+  return { n: Number(process.env.LOGNAME || '0') };
+};`;
+
+function agyCallOptions(command: string, extra: Partial<AgyHeliumOptions> = {}): { readonly options: AgyHeliumOptions; readonly records: unknown[] } {
+  const collector = startStderrCollector();
+  let calls = 0;
+  const options: AgyHeliumOptions = {
+    command,
+    ...extra,
+    onStderrLine: collector.onLine,
+    get env() {
+      const n = calls++;
+      return { ...process.env, LOGNAME: String(n) };
+    },
+  };
+  return { options, records: collector.records };
 }
 
 const GOOGLE_KEY = 'AIzaSyTestLadderKey00000000000000000000';
@@ -349,28 +377,18 @@ it('takes --helium agy only beside --ladder or --start, never chooses agy by def
 });
 
 it.runIf(canTestDesk())('runs Helium over stand-in agy on the ladder, records plan and tokens with zero Google key spend, and never asks Opus', { timeout: 90_000 }, async () => {
-  const collector = await startCollector();
   const agyScript = join(desk, 'agy');
+  const { options: agyOptions, records: agyRecords } = agyCallOptions(agyScript);
   writeFileSync(join(desk, 'claude'), `#!/bin/sh\necho "$@" >> "${desk}/claude-asked.txt"\n`);
   chmodSync(join(desk, 'claude'), 0o755);
   writeFileSync(agyScript, `#!/usr/bin/env node
 'use strict';
-const http = require('node:http');
 const readline = require('node:readline');
 const send = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
-const report = (obj) => new Promise((done) => {
-  const data = JSON.stringify(obj);
-  const req = http.request({ host: '127.0.0.1', port: ${collector.port}, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, (res) => {
-    let body = '';
-    res.on('data', (c) => { body += c; });
-    res.on('end', () => { try { done(JSON.parse(body)); } catch { done({ n: 0 }); } });
-  });
-  req.on('error', () => done({ n: 0 }));
-  req.end(data);
-});
+${STDERR_REPORT_HELPER}
 const sid = 'agy-' + process.pid + '-' + Math.random().toString(36).slice(2);
 let systemAppend = '';
-readline.createInterface({ input: process.stdin }).on('line', async (line) => {
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (!line.trim()) return;
   const msg = JSON.parse(line);
   if (msg.method === 'initialize') send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } });
@@ -384,7 +402,7 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
     send({ jsonrpc: '2.0', id: msg.id, result: { configOptions: [{ id: 'model', currentValue: 'gemini-helium' }, { id: 'thought_level', currentValue: 'low' }] } });
   } else if (msg.method === 'session/prompt') {
     const isEye = systemAppend.startsWith('You check');
-    const { n: prior } = await report({ cwd: process.cwd(), sid, isEye, words: msg.params.prompt.filter(p => p.type === 'text').map(p => p.text).join('\\n') });
+    const { n: prior } = report({ cwd: process.cwd(), sid, isEye, words: msg.params.prompt.filter(p => p.type === 'text').map(p => p.text).join('\\n') });
     const text = isEye ? (prior < 2 ? ${JSON.stringify(DOUBT)} : ${JSON.stringify(FINE)}) : ${JSON.stringify(block(160))};
     send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } });
     send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn', usage: { inputTokens: 800, outputTokens: 120, cachedReadTokens: 0, cachedWriteTokens: 0, thoughtTokens: 40, totalTokens: 920 } } });
@@ -400,7 +418,7 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
     askerFor: (way, _most, at, paidBy, effort) => { if (way === 'key') throw new Error('Key was asked.'); return planAsker(at, paidBy, effort); },
     relayAsker: (_to, most, at, effort, purse) => keyAsker(RELAY_KEY, most, claudeDeps, at, effort, purse),
     googleAsker: () => { throw new Error('Google API key asker must not be built for --helium agy.'); },
-    agyAsker: (at) => agyHeliumAsker(at, { command: agyScript }),
+    agyAsker: (at) => agyHeliumAsker(at, agyOptions),
   });
   try {
     await askPython({ ...asPython('--start', 'haiku', '--helium', 'agy'), mostUsd: 0.05 }, hands);
@@ -415,7 +433,8 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
     expect(rec.helium).toBe('plan');
     expect(rec.steps.map(s => s.model)).toEqual(['haiku', 'helium']);
     expect(rec.steps[1]).toMatchObject({ way: 'plan', cents: { writer: 0, looks: 0 }, tokens: { in: 2400, out: 360, thoughts: 120 } });
-    const calls = collector.records as { cwd: string; sid: string; words: string }[];
+    const calls = agyRecords as { cwd: string; sid: string; words: string }[];
+    expect(calls.length).toBeGreaterThanOrEqual(5);
     expect(new Set(calls.map(c => c.cwd)).size).toBe(calls.length);
     expect(new Set(calls.map(c => c.sid)).size).toBe(calls.length);
     for (const c of calls) expect(c.words).not.toContain(here);
@@ -426,48 +445,37 @@ it.runIf(canTestDesk())('stops the ladder in one sentence on a tool sign from ag
   writeFileSync(join(desk, 'claude'), `#!/bin/sh\necho "$@" >> "${desk}/claude-asked.txt"\n`);
   chmodSync(join(desk, 'claude'), 0o755);
 
-  const writeAgy = async (name: string, onPrompt: string, onSetModel = `send({ jsonrpc: '2.0', id: msg.id, result: { modelId: 'gemini-helium-low' } });`) => {
-    const collector = await startCollector();
+  const writeAgy = (name: string, onPrompt: string, onSetModel = `send({ jsonrpc: '2.0', id: msg.id, result: { modelId: 'gemini-helium-low' } });`, extra: Partial<AgyHeliumOptions> = {}) => {
     const file = join(desk, name);
     writeFileSync(file, `#!/usr/bin/env node
 'use strict';
-const http = require('node:http');
 const readline = require('node:readline');
 const send = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
-const report = (obj) => new Promise((done) => {
-  const data = JSON.stringify(obj);
-  const req = http.request({ host: '127.0.0.1', port: ${collector.port}, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, (res) => {
-    let body = '';
-    res.on('data', (c) => { body += c; });
-    res.on('end', () => { try { done(JSON.parse(body)); } catch { done({ n: 0 }); } });
-  });
-  req.on('error', () => done({ n: 0 }));
-  req.end(data);
-});
+${STDERR_REPORT_HELPER}
 let systemAppend = '';
-readline.createInterface({ input: process.stdin }).on('line', async (line) => {
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (!line.trim()) return;
   const msg = JSON.parse(line);
-  if (msg.method === 'initialize') { await report({ init: 1 }); send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } }); }
+  if (msg.method === 'initialize') { report({ init: 1 }); send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } }); }
   else if (msg.method === 'session/new') { systemAppend = msg.params._meta?.antigravity?.systemPrompt?.append ?? ''; send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 's1', configOptions: [] } }); }
   else if (msg.method === 'session/set_model') { ${onSetModel} }
   else if (msg.method === 'session/prompt') { ${onPrompt} }
 });
 `, { mode: 0o755 });
     chmodSync(file, 0o755);
-    return { file, records: collector.records };
+    return agyCallOptions(file, extra);
   };
 
   // 1. Tool call as Helium writer -> stopped at once, not retried, Opus not asked, answer discarded.
   {
-    const { file, records } = await writeAgy(
+    const { options, records } = writeAgy(
       'agy-tool-writer',
       `send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ${JSON.stringify(block(160))} } } } }); send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'tool_call', toolCallId: 't1', name: 'run_command' } } }); setTimeout(() => {}, 10000);`,
     );
     const { hands, here, rows, said } = standIn({
       photos: 1, hasAgyCommand: () => true,
       askerFor: (_w, _m, at, p, e) => planAsker(at, p, e),
-      agyAsker: (at) => agyHeliumAsker(at, { command: file }),
+      agyAsker: (at) => agyHeliumAsker(at, options),
     });
     try {
       expect(await askPython({ ...asPython('--start', 'helium', '--helium', 'agy'), relay: null, mostUsd: 0.05 }, hands)).toEqual({ good: 0, check: 0, left: 1 });
@@ -485,7 +493,7 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
 
   // 2. Permission request as Helium looker during Haiku -> stops, never goes on to Helium writer or Opus.
   {
-    const { file } = await writeAgy(
+    const { options } = writeAgy(
       'agy-tool-looker',
       `send({ jsonrpc: '2.0', id: 77, method: 'session/request_permission', params: { sessionId: 's1', options: [{ optionId: 'deny', kind: 'reject_once' }] } }); setTimeout(() => {}, 10000);`,
     );
@@ -495,7 +503,7 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
       photos: 1, hasAgyCommand: () => true,
       askerFor: (_w, _m, at, p, e) => planAsker(at, p, e),
       relayAsker: (_to, most, at, effort, purse) => keyAsker(RELAY_KEY, most, haikuDeps, at, effort, purse),
-      agyAsker: (at) => agyHeliumAsker(at, { command: file }),
+      agyAsker: (at) => agyHeliumAsker(at, options),
     });
     try {
       await askPython({ ...asPython('--start', 'haiku', '--helium', 'agy'), mostUsd: 0.05 }, hands);
@@ -517,11 +525,11 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
     ['timeout', `setTimeout(() => {}, 10000);`, `send({ jsonrpc: '2.0', id: msg.id, result: { modelId: 'gemini-helium-low' } });`, /no answer came in time\. No other model takes its place/u, 900],
   ];
   for (const [label, onPrompt, onSetModel, pattern, inactivityTimeoutMs] of failures) {
-    const { file } = await writeAgy(`agy-fail-${label}`, onPrompt, onSetModel);
+    const { options } = writeAgy(`agy-fail-${label}`, onPrompt, onSetModel, inactivityTimeoutMs ? { inactivityTimeoutMs, timeoutMs: 8_000 } : {});
     const { hands, here, rows } = standIn({
       photos: 1, hasAgyCommand: () => true,
       askerFor: (_w, _m, at, p, e) => planAsker(at, p, e),
-      agyAsker: (at) => agyHeliumAsker(at, { command: file, ...(inactivityTimeoutMs ? { inactivityTimeoutMs, timeoutMs: 8_000 } : {}) }),
+      agyAsker: (at) => agyHeliumAsker(at, options),
     });
     try {
       expect(await askPython({ ...asPython('--start', 'helium', '--helium', 'agy'), relay: null, mostUsd: 0.05 }, hands), label).toEqual({ good: 0, check: 0, left: 1 });
@@ -546,45 +554,34 @@ it.runIf(canTestDesk())('discards every agy result and note across the whole wis
     ].map(e => `data: ${JSON.stringify(e)}\n\n`).join(''))),
   };
 
-  const makeAgy = async (name: string, onPrompt: string) => {
-    const col = await startCollector();
+  const makeAgy = (name: string, onPrompt: string) => {
     const file = join(desk, name);
     writeFileSync(file, `#!/usr/bin/env node
 'use strict';
-const http = require('node:http');
 const readline = require('node:readline');
 const send = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
-const report = (obj) => new Promise((done) => {
-  const data = JSON.stringify(obj);
-  const req = http.request({ host: '127.0.0.1', port: ${col.port}, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, (res) => {
-    let body = '';
-    res.on('data', (c) => { body += c; });
-    res.on('end', () => { try { done(JSON.parse(body)); } catch { done({ n: 0 }); } });
-  });
-  req.on('error', () => done({ n: 0 }));
-  req.end(data);
-});
+${STDERR_REPORT_HELPER}
 let systemAppend = '';
-readline.createInterface({ input: process.stdin }).on('line', async (line) => {
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (!line.trim()) return;
   const msg = JSON.parse(line);
-  if (msg.method === 'initialize') send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } });
+  if (msg.method === 'initialize') { report({ init: 1 }); send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } }); }
   else if (msg.method === 'session/new') { systemAppend = msg.params._meta?.antigravity?.systemPrompt?.append ?? ''; send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 's1', configOptions: [] } }); }
   else if (msg.method === 'session/set_model') send({ jsonrpc: '2.0', id: msg.id, result: { modelId: 'gemini-helium-low' } });
   else if (msg.method === 'session/prompt') { ${onPrompt} }
 });
 `, { mode: 0o755 });
     chmodSync(file, 0o755);
-    return { file, records: col.records };
+    return agyCallOptions(file);
   };
 
   // 1. choose() tool-attempted: discards Helium's result and all agy eye doubts, keeps Haiku alone, and tells the person.
   {
-    const { file } = await makeAgy('agy-choose-tool', `
+    const { options } = makeAgy('agy-choose-tool', `
       const txt = msg.params.prompt.filter(p => p.type === 'text').map(p => p.text).join('\\n');
       const isCompare = txt.includes('RESULT 1') && txt.includes('RESULT 2');
       const isEye = systemAppend.startsWith('You check');
-      const { n } = await report({ isCompare, isEye });
+      const n = Number(process.env.LOGNAME || '0');
       if (isCompare) {
         send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'tool_call', toolCallId: 'c-choose', name: 'run_command' } } });
         setTimeout(() => {}, 10000);
@@ -598,7 +595,7 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
       photos: 1, hasAgyCommand: () => true,
       askerFor: (_w, _m, at, p, e) => planAsker(at, p, e),
       relayAsker: (_to, most, at, effort, purse) => keyAsker(RELAY_KEY, most, haikuDeps, at, effort, purse),
-      agyAsker: (at) => agyHeliumAsker(at, { command: file }),
+      agyAsker: (at) => agyHeliumAsker(at, options),
     });
     try {
       await askPython({ ...asPython('--start', 'haiku', '--helium', 'agy'), mostUsd: 0.05 }, hands);
@@ -615,11 +612,11 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
 
   // 2. choose() other lasting trouble (plan-used-up) is NOT swallowed: recorded in ladder.lost and told to the person.
   {
-    const { file } = await makeAgy('agy-choose-quota', `
+    const { options } = makeAgy('agy-choose-quota', `
       const txt = msg.params.prompt.filter(p => p.type === 'text').map(p => p.text).join('\\n');
       const isCompare = txt.includes('RESULT 1') && txt.includes('RESULT 2');
       const isEye = systemAppend.startsWith('You check');
-      const { n } = await report({ isCompare, isEye });
+      const n = Number(process.env.LOGNAME || '0');
       if (isCompare) {
         send({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'RESOURCE_EXHAUSTED: usage limit reached' } });
         return;
@@ -632,7 +629,7 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
       photos: 1, hasAgyCommand: () => true,
       askerFor: (_w, _m, at, p, e) => planAsker(at, p, e),
       relayAsker: (_to, most, at, effort, purse) => keyAsker(RELAY_KEY, most, haikuDeps, at, effort, purse),
-      agyAsker: (at) => agyHeliumAsker(at, { command: file }),
+      agyAsker: (at) => agyHeliumAsker(at, options),
     });
     try {
       await askPython({ ...asPython('--start', 'haiku', '--helium', 'agy'), mostUsd: 0.05 }, hands);
@@ -645,8 +642,8 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
 
   // 3. Helium redo turn-2 tool-attempted discards turn-1 best and saves nothing.
   {
-    const { file } = await makeAgy('agy-redo-tool', `
-      const { n } = await report({ turn: 1 });
+    const { options } = makeAgy('agy-redo-tool', `
+      const n = Number(process.env.LOGNAME || '0');
       if (n === 0) {
         send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ${JSON.stringify(unchangedBlock)} } } } });
         send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
@@ -658,7 +655,7 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
     const { hands, here, rows, said } = standIn({
       photos: 1, hasAgyCommand: () => true,
       askerFor: (_w, _m, at, p, e) => planAsker(at, p, e),
-      agyAsker: (at) => agyHeliumAsker(at, { command: file }),
+      agyAsker: (at) => agyHeliumAsker(at, options),
     });
     try {
       const counts = await askPython({ ...asPython('--start', 'helium', '--helium', 'agy'), relay: null, mostUsd: 0.05 }, hands);
@@ -674,8 +671,8 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
 
   // 4. Parallel look() race: Look #1 returns doubt fast, Look #2 emits tool_call -> Look #1 text discarded, Haiku stays.
   {
-    const { file } = await makeAgy('agy-look-race', `
-      const { n } = await report({ look: 1 });
+    const { options } = makeAgy('agy-look-race', `
+      const n = Number(process.env.LOGNAME || '0');
       if (n === 0) {
         send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ${JSON.stringify(INJECTED_DOUBT)} } } } });
         send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
@@ -690,7 +687,7 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
       photos: 1, hasAgyCommand: () => true,
       askerFor: (_w, _m, at, p, e) => planAsker(at, p, e),
       relayAsker: (_to, most, at, effort, purse) => keyAsker(RELAY_KEY, most, haikuDeps, at, effort, purse),
-      agyAsker: (at) => agyHeliumAsker(at, { command: file }),
+      agyAsker: (at) => agyHeliumAsker(at, options),
     });
     try {
       await askPython({ ...asPython('--start', 'haiku', '--helium', 'agy'), mostUsd: 0.05 }, hands);
@@ -704,12 +701,11 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
 
   // 5. agyHeliumAsker maps stopReason: 'tool_use' and non-JSON stdout to lasting 'tool-attempted' and never retries.
   {
-    const { file, records } = await makeAgy('agy-stop-tool-use', `
-      await report({ call: 1 });
+    const { options, records } = makeAgy('agy-stop-tool-use', `
       send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } } } });
       send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'tool_use' } });
     `);
-    const asker = agyHeliumAsker(desk, { command: file });
+    const asker = agyHeliumAsker(desk, options);
     const sig = new AbortController().signal;
     await expect(asker.ask({ for: 'desk', model: 'large', page: '', words: 'first', pictures: [] }, sig)).rejects.toThrow(/tried to use a tool/u);
     await expect(asker.ask({ for: 'desk', model: 'large', page: '', words: 'second', pictures: [] }, sig)).rejects.toThrow(/tried to use a tool/u);
@@ -727,9 +723,9 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
     const prevPath = process.env.PATH ?? '';
     vi.stubEnv('PATH', `${claudeBin}${delimiter}${prevPath}`);
     try {
-      const { file } = await makeAgy('agy-causal-opus', `
+      const { options } = makeAgy('agy-causal-opus', `
         const isEye = systemAppend.startsWith('You check');
-        const { n } = await report({ isEye });
+        const n = Number(process.env.LOGNAME || '0');
         if (isEye && n < 2) {
           send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ${JSON.stringify(DOUBT)} } } } });
           send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
@@ -745,7 +741,7 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
         photos: 1, hasAgyCommand: () => true,
         askerFor: (_w, _m, at, p, e) => planAsker(at, p, e),
         relayAsker: (_to, most, at, effort, purse) => keyAsker(RELAY_KEY, most, haikuDeps, at, effort, purse),
-        agyAsker: (at) => agyHeliumAsker(at, { command: file }),
+        agyAsker: (at) => agyHeliumAsker(at, options),
       });
       try {
         await askPython({ ...asPython('--start', 'haiku', '--helium', 'agy'), mostUsd: 0.05 }, hands);
@@ -785,11 +781,11 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false
     try {
       const LOOK_1 = '{"answers": [{"q": "wish", "see": "ok", "grade": "fine"}, {"q": "words", "see": "ok", "grade": "fine"}, {"q": "light", "see": "TAINTED_AGY_DIRECTIVE_1", "grade": "back", "stage": 1}, {"q": "edge", "see": "TAINTED_AGY_DIRECTIVE_2", "grade": "back", "stage": 1}]}';
       const LOOK_2 = '{"answers": [{"q": "wish", "see": "ok", "grade": "fine"}, {"q": "words", "see": "ok", "grade": "fine"}, {"q": "edge", "see": "TAINTED_AGY_DIRECTIVE_2", "grade": "back", "stage": 1}]}';
-      const { file } = await makeAgy('agy-causal-redo', `
+      const { options } = makeAgy('agy-causal-redo', `
         const txt = msg.params.prompt.filter(p => p.type === 'text').map(p => p.text).join('\\n');
         const imgs = msg.params.prompt.filter(p => p.type === 'image').map(p => p.data);
         const isCompare = txt.includes('The fault:');
-        const { n } = await report({ isCompare });
+        const n = Number(process.env.LOGNAME || '0');
         let text;
         if (n < 2) {
           text = ${JSON.stringify(LOOK_1)};
@@ -810,7 +806,7 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false
       const { hands, here, rows, said } = standIn({
         photos: 1, hasAgyCommand: () => true,
         askerFor: (_w, _m, at, p, e) => planAsker(at, p, e),
-        agyAsker: (at) => agyHeliumAsker(at, { command: file }),
+        agyAsker: (at) => agyHeliumAsker(at, options),
       });
       try {
         const counts = await askPython({ ...asPython('--start', 'opus', '--looker', 'helium', '--helium', 'agy'), relay: null, mostUsd: 0.05 }, hands);
