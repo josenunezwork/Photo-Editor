@@ -12,7 +12,7 @@ import { deskGuide } from './deskGuide';
 import { MOST_LOOKS, MOST_MEND_QUESTIONS, PROGRAM_MS, type MendQuestions } from './deskLimits';
 import type { DeskTools } from './deskToolsPort';
 import type { CellLimits, EndFault, StageLeft } from './kernelProcess';
-import { changedBy, isNamedStage, namesSetIn, namesUsedLater, programIn, stageIn, stagesOf, type ProgramStage } from './programStages';
+import { changedBy, isNamedStage, namesSetIn, namesUsedLater, pastLook, programIn, stageIn, stagesOf, type ProgramStage } from './programStages';
 import { noFile } from './forPerson';
 import { openPyDesk, type CellResult, type Unchecked } from './pyDesk';
 import { openResultEye, type AskModel, type Doubted, type Finding, type Judged, type MadeResult, type Measured, type Question, type Said } from './resultEye';
@@ -247,15 +247,18 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     // Where all of it lies there, its last part hands over once more.
     for (let at = Math.min(other < 0 ? live.length : other, program.length - 1); ;) {
       signal.throwIfAborted();
+      // No look is left: the program goes on past this one, and nobody is asked.
+      const past = looks >= MOST_LOOKS && !answered.has(program[at]!) ? pastLook(program[at]!, at === program.length - 1, `past look ${at + 1}`) : null;
+      if (past) program = program.toSpliced(at, 1, ...past);
       const stage = program[at]!;
       onStep(`Stage ${at + 1} of ${program.length}: ${stage.title}`, { does: 'run', stage: at, of: program.length, ...titleOf(stage) });
       const result = await desk.run(stage.code, undefined, live[at]?.result.cell), { asked: question, finished, left, look, stayed = [] } = result, files = finished?.files ?? [];
-      const isOver = look !== null && !answered.has(stage) && looks >= MOST_LOOKS ? `All ${MOST_LOOKS} looks are used. Go on without one to cg.finish.` : null;
+      const isPassed = past !== null && look !== null, isOver = !isPassed && look !== null && !answered.has(stage) && looks >= MOST_LOOKS ? `All ${MOST_LOOKS} looks are used. Go on without one to cg.finish.` : null;
       const nothing = isOver ?? (look !== null ? null : !finished ? at === program.length - 1 ? 'The program ended without cg.finish(result, note).' : null 
         : files.length ? null : noFile(stayed)), trouble = result.why ?? (question ? null : nothing);
       live.splice(at);
       live.push({ stage, isGood: trouble === null, result });
-      record.ran.push({ stage: at, title: stage.title, code: stage.code, cell: result.cell, printed: result.printed, why: trouble, ms: result.ms, picture: left?.seen?.file ?? null, look, views: result.views.map(({ file }) => file) });
+      record.ran.push({ stage: at, title: stage.title, code: stage.code, cell: result.cell, printed: result.printed, why: trouble, ms: result.ms, picture: left?.seen?.file ?? null, look, views: isPassed ? [] : result.views.map(({ file }) => file) });
       if (result.goals) record.goals = result.goals;
       if (trouble === null && left?.seen && !left.seen.isMask) onLeft({ path: join(folder, 'views', left.seen.file), name: left.seen.name, stage: at, width: left.seen.width, height: left.seen.height });
       await save();
@@ -273,7 +276,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
         continue;
       }
       if (question) throw new Refused(question, question);
-      if (look !== null && !(answered.has(stage) && at < program.length - 1)) {
+      if (look !== null && !isPassed && !(answered.has(stage) && at < program.length - 1)) {
         looks += 1;
         onStep(`It stops to look: ${look}`, { does: 'goOn', stage: at, of: program.length, ...titleOf(stage), why: look });
         // What a program with stages had planned after this is written anew by what is seen.

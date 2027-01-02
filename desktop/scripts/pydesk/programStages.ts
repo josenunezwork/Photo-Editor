@@ -73,6 +73,27 @@ export function stageIn(answer: string, before: ProgramStage, asked: StageAsked 
   return code === null || code === 'unfit' ? null : { title: before.title, code: LINE.test(code) || !isNamedStage(before) ? code : `# stage: ${before.title}\n${code}` };
 }
 
+/**
+ * A stage whose look nobody is left to answer, as the stages that run instead: what stands behind the look is a stage of its own, called `title`, for a look ends its stage.
+ * Null where that cannot be said for sure: its first `cg.look` is no statement of its own at the left margin, or nothing behind it can go on.
+ */
+export function pastLook(stage: ProgramStage, isLast: boolean, title: string): readonly ProgramStage[] | null {
+  const { code } = stage, plain = code.replace(ASIDE, (one) => one.replace(/[^\n]/gu, ' ')), from = plain.search(/\bcg\.look\(/u);
+  if (from < 0 || (from > 0 && plain[from - 1] !== '\n') || /\\\r?\n$/u.test(code.slice(0, from))) return null;
+  let open = 0, at = 0;
+  for (; at < plain.length; at += 1) {
+    if ('([{'.includes(plain[at]!)) open += 1;
+    // Where the look begins no bracket may be open, and it ends where its own one closes.
+    else if (')]}'.includes(plain[at]!)) { open -= 1; if (at > from && open === 0) break; }
+    if (at === from && open !== 0) return null;
+  }
+  const end = plain.indexOf('\n', at), cut = end < 0 ? plain.length : end;
+  if (at === plain.length || plain.slice(at + 1, cut).trim()) return null;
+  if (!plain.slice(cut).trim()) return isLast ? null : [stage];
+  if (isLast && !/\bcg\.finish\(/u.test(plain.slice(cut))) return null;
+  return [{ title: stage.title, code: code.slice(0, cut).trimEnd() }, ...stagesOf(code.slice(cut).replace(/^(?:[ \t]*\r?\n)+/u, ''), title)];
+}
+
 /** The names that a stage gives something outside of a function. They are gone with it when it crashes. */
 export const namesSetIn = (code: string): readonly string[] => [...new Set([...code.replace(ASIDE, "''").matchAll(GIVEN)].filter(([line]) => !/^[ \t]/u.test(line)).flatMap(([, own, values]) => own ?? wordsIn(values!)))];
 
