@@ -1,5 +1,5 @@
 /**
- * The copy of a photo that a program gets: a JPEG, PNG or WebP without what its file tells about a person (place, dates, names, camera and numbers, words, the
+ * The copy of a photo that a program gets: a JPEG, PNG, WebP or layered file without what its file tells about a person (place, dates, names, camera and numbers, words, the
  * small preview). Not one byte of the pixels is touched, and what says how they are to be seen stays: color profile, turn, dots, color space.
  * Only what is known to be of the picture is kept, so a kind of note that nobody thought of goes as well.
  */
@@ -7,9 +7,12 @@ import { constants } from 'node:fs';
 import { copyFile, readFile, stat, writeFile } from 'node:fs/promises';
 import { crc32, inflateSync } from 'node:zlib';
 
+import { holdsFiles, layeredWithoutNotes } from './layeredFile';
+
 const EXIF = Buffer.from('Exif\0\0'), XMP = Buffer.from('http://ns.adobe.com/xap/1.0/\0'), PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 /** More than that is not read into memory for it. */
 const MOST_BYTES = 1024 ** 3, MOST_TEXT = 16 * 1024 * 1024;
+const PSD = '8BPS';
 const starts = (bytes: Buffer, with_: Buffer | string): boolean => bytes.subarray(0, with_.length).equals(Buffer.from(with_));
 
 interface Turn { /** The Exif that stays, or null where none of it does. */ readonly exif: Buffer | null; /** Null where it names none: then that of the XMP counts. */ readonly turn: number | null; /** False: it is damaged, and readers do not agree on how far they can read it. */ readonly isSound: boolean }
@@ -200,14 +203,14 @@ function webpLeft(file: Buffer): readonly Buffer[] | null {
 /** The same picture without the notes of its file, or null for a kind, or a broken file, of which that cannot be said for sure. */
 export function withoutNotes(bytes: Uint8Array): Buffer | null {
   const file = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const parts = file[0] === 0xff && file[1] === 0xd8 ? jpegLeft(file) : starts(file, PNG) ? pngLeft(file) : starts(file, 'RIFF') && starts(file.subarray(8), 'WEBP') ? webpLeft(file) : null;
+  const parts = file[0] === 0xff && file[1] === 0xd8 ? jpegLeft(file) : starts(file, PNG) ? pngLeft(file) : starts(file, 'RIFF') && starts(file.subarray(8), 'WEBP') ? webpLeft(file) : starts(file, PSD) ? layeredWithoutNotes(file) : null;
   return parts && Buffer.concat(parts);
 }
 
-/** False: the copy has all that stood in the file, and whoever lets a model hear of it has to say so before. The date of the file and what the Mac notes beside it stay behind in any case but that of a file of more than a gigabyte. */
+/** False: the copy has all that stood in the file, or of a layered one what stands in its smart objects, and whoever lets a model hear of it has to say so before. The date of the file and what the Mac notes beside it stay behind in any case but that of a file of more than a gigabyte. */
 export async function copyWithoutNotes(from: string, to: string): Promise<boolean> {
   if ((await stat(from)).size > MOST_BYTES) { await copyFile(from, to, constants.COPYFILE_FICLONE); return false; }
   const bytes = await readFile(from), clean = withoutNotes(bytes);
   await writeFile(to, clean ?? bytes);
-  return clean !== null;
+  return clean !== null && !(starts(clean, PSD) && holdsFiles(clean));
 }

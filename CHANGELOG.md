@@ -14,6 +14,30 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Keep and Undo on Ask's sheet (2027-01-01)
+- Partial Undo, single-photo Undo, and Undo All in Ask now update the sheet and the card after Keep photo by photo: only photos that Undo actually took back can be kept again, while photos you changed or removed stay as you left them instead of being kept a second time.
+
+### Ask has a motto (2027-01-01)
+- “Your wish is my command” stands in Ask's empty field and above the help of the `ask` command.
+
+### Layered files in `ask -- python` (2027-01-01)
+- `python` takes the layered files (.psd, .psb) that you give it, alone or in a folder. Your Claude sees the finished picture and a list of the layers before it writes, and two groups of one name can be told apart. Your file is never changed.
+
+### Ask asks less often (2027-01-01)
+- Ask no longer has a program written again only because its looks are used up.
+
+### The new Ask, after using it for real (2027-01-01)
+- The photo stands wholly above Ask's bar, however long its sentence is and however small the window.
+- After **Keep** the photo stays where it stood, with no frame around a layer. **Edit by Hand**, a tool or **Ask** brings the panels back.
+- When Ask wants you to look at a place, that place is marked on the photo. **Look Closer** goes there and **Whole Photo** goes back.
+- **Stopped** has a button that closes it. Your words go back to the box.
+- When the app closes in the middle of a wish, the start page offers your words the next time.
+- The box and the bar say the same sentence about what is sent, and it also names the pictures of the result.
+- An image added in the box says that it goes with your words when it does, and no longer that it stayed on this device.
+- With **Send the small pictures, too** off, the line above Ask no longer names pictures. What it can cost still stands there.
+- **Return** in the box never opens the bar for a second press just because Ask is still looking. The words stay, nothing is sent, and the box says when Return sends them.
+- The blend modes called **Legacy** are now called **Classic**. Saved photos are not changed. In the Layers list, **Classic Normal** is no longer named under a layer.
+
 ### Small mends in the editor (2027-01-01)
 - In Light appearance, the area around the photo is a light gray, not a dark one. A photo on pure white still shows its edge. The squares that mean transparent, crop's shade and Ask's light around the photo are made for it too. Dark is as before.
 - When you drag a photo over the editor, the note that says what the drop will do stays until you let go or leave. Before, it went away as soon as the drag moved.
@@ -51,6 +75,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Another font in the same size no longer moves a text up or down: its first line stays on its baseline, so that a title and the price beside it still share a line. Before, its top stayed, and some fonts moved a title of 60 pixels by 6 to 12.
 
 ### Wishes in Python from the command line (`npm run ask -- python`)
+- On the ladder (`--ladder`), Gemini Helium (thinking low, over your Google API key) takes Sonnet’s place between Haiku and Opus. Without a Google key the ladder leaves out the step between and goes from Haiku straight to Opus.
 - A result of 50 megapixels that is new all over is checked and looked at like any other. Before, such a run could stop because checking it took too much memory. Programs for large photos need less memory, too.
 - What you should look at yourself is told on a line of its own, and no longer only in a later sentence of the note.
 - On a Mac, the app's part takes about 3.7 GB of memory at its peak, where it took about 5, when a program makes a layered file of 43 megapixels

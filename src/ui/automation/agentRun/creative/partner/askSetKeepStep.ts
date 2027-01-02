@@ -6,7 +6,7 @@ import { beginProjectStep } from '@/state/projectLongStep';
 import { retireProjectChange } from '@/state/projectUndoStack';
 import { useLibraryStore } from '@/state/libraryStore';
 import {
-  askSetKeepAllSnapshot, subscribeAskSetKeepAll, subscribeAskSetKeepSettled,
+  askSetKeepAllSnapshot, removeAskSetKeepBatchEntry, subscribeAskSetKeepAll, subscribeAskSetKeepSettled,
   type AskSetUndoOutcome, type StoredAskSetKeepBatch, type StoredAskSetKeepEntry, type UndoAllLeftAlone,
 } from './askSetKeepAllBatch';
 import { ASK_KEEP_STEP_COPY as COPY } from './askSetKeepStepCopy';
@@ -28,16 +28,14 @@ type UndoStored = (batch: StoredAskSetKeepBatch) => Promise<AskSetUndoOutcome | 
 
 /**
  * Makes a Keep of Ask's drafts one step of the project's Undo, in the place where it was pressed. Call the returned
- * function once when the Keep ends. `andThen` does what else belongs to the step before it is recorded. Undo of it is Ask's own: the open set's while it holds the photos, else the stored one.
+ * function once when the Keep ends. Undo of it is Ask's own: the open set's while it holds the photos, else the stored one.
  */
-export function beginAskSetKeepStep(projectId: string | null, actionId: string, undoStored: UndoStored, asked?: string, andThen?: (change: ProjectChange | null) => Promise<ProjectChange | null>): (kept: readonly AskSetKeptPhoto[]) => Promise<void> {
+export function beginAskSetKeepStep(projectId: string | null, actionId: string, undoStored: UndoStored, asked?: string): (kept: readonly AskSetKeptPhoto[]) => Promise<void> {
   const project = projectId === null ? undefined : useLibraryStore.getState().projects.find(item => item.id === projectId);
   if (!project) return async () => undefined;
   const finish = beginProjectStep(project.id);
   return async (kept) => {
-    const change = kept.length ? keptChange({ projectId: project.id, projectCreatedAt: project.createdAt, actionId }, kept, undoStored, asked) : null;
-    let last = change;
-    try { if (andThen) last = await andThen(change); } finally { await finish(last); }
+    await finish(kept.length ? keptChange({ projectId: project.id, projectCreatedAt: project.createdAt, actionId }, kept, undoStored, asked) : null);
   };
 }
 
@@ -52,6 +50,14 @@ function keptChange(owner: Omit<StoredAskSetKeepBatch, 'entries'>, kept: readonl
     try {
       const outcome = await takeBackKeep({ project: { id: projectId, createdAt }, kept: only ? chosen().length : kept.length,
         stillKept: async () => ({ refIds: chosen().map(photo => photo.refId), wait: waitFor(projectId, tilesOf(chosen())) }),
+        onMissing: (missingIds) => {
+          for (const refId of missingIds) {
+            const photo = left.get(refId);
+            if (!photo) continue;
+            left.delete(refId);
+            if (photo.entry) removeAskSetKeepBatchEntry(projectId, refId, photo.entry.keptTileDocumentId, 'changed');
+          }
+        },
         undo: (photos, signal, onProgress) => takeBack(owner, [...left.values()].filter(photo => photos.has(photo.refId)), photos, signal, onProgress, undoStored) });
       return only && left.size ? { ...outcome, staysNewest: true as const } : outcome;
     } finally {

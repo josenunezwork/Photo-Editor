@@ -4,6 +4,7 @@
  * holds it, nor anything the other side wrote about it.
  */
 import { inOrder } from '@/lib/automation/askChain/inOrder';
+import type { AnswerTokens } from '@/lib/automation/askChain/types';
 import { isKeyModel, mostTokensIn, PICTURE_TOKENS, pictureTokens, pricesFor, usdFor, type KeyModel, type KeyTokens, type KeyTrouble } from '@/lib/automation/askWay/askWay';
 
 import { readGeminiJpegGeometry } from '../generalImageWorker/geminiJpegGeometry';
@@ -17,7 +18,7 @@ export interface KeyQuestion {
   readonly onPiece?: (text: string) => void;
 }
 /** `usd` of a failure: what it may have cost all the same. */
-export type KeyAnswer = { readonly is: 'answer'; readonly text: string; readonly usd: number } | { readonly is: 'none'; readonly why: KeyTrouble; readonly usd: number };
+export type KeyAnswer = { readonly is: 'answer'; readonly text: string; readonly usd: number; readonly tokens?: AnswerTokens } | { readonly is: 'none'; readonly why: KeyTrouble; readonly usd: number };
 
 export const KEYS_AT_ONCE = 12;
 const API = 'https://api.anthropic.com', MOST_OUT = 12_000, LEAST_OUT = 1000, TRIES = 4, WAIT_MS = 2000, MOST_WAIT_MS = 30_000, MOST_LETTERS = 4 * 1024 * 1024, ENOUGH_WORDS = 1000;
@@ -184,7 +185,7 @@ export async function askByKey({ address, fetch: send, lanes, wait }: KeyDeps, k
         if (heardOf.read !== null) { purse.heard(words, heardOf.read - pictures); if (counted) purse.billed(counted, heardOf.read); }
         if (heardOf.text === null) return stop.aborted ? ended(real) : none(heardOf.isCut ? (out < MOST_OUT ? 'limit' : 'too-long') : heardOf.isBusy ? 'busy' : 'failed', real);
         lanes.answered();
-        return { is: 'answer', text: heardOf.text, usd: real };
+        return { is: 'answer', text: heardOf.text, usd: real, ...(heardOf.tokens ? { tokens: heardOf.tokens } : {}) };
       }
       const why = await whyNot(response), after = Number(response.headers.get('retry-after'));
       if (response.status === 429) lanes.slower(sentAt);
@@ -228,7 +229,7 @@ async function whyNot(response: Response): Promise<KeyTrouble> {
 
 const inOf = ({ fresh, read, written }: KeyTokens): number => fresh + read + written;
 interface Usage { readonly input_tokens?: unknown; readonly output_tokens?: unknown; readonly cache_read_input_tokens?: unknown; readonly cache_creation_input_tokens?: unknown }
-async function heard(response: Response, model: KeyModel, signal: AbortSignal, key: string, onPiece?: (text: string) => void): Promise<{ readonly text: string | null; readonly usd: number | null; /** Tokens of the question. */ readonly read: number | null; readonly isCut: boolean; readonly isBusy: boolean }> {
+async function heard(response: Response, model: KeyModel, signal: AbortSignal, key: string, onPiece?: (text: string) => void): Promise<{ readonly text: string | null; readonly usd: number | null; /** Tokens of the question. */ readonly read: number | null; readonly isCut: boolean; readonly isBusy: boolean; readonly tokens?: AnswerTokens }> {
   const count = (value: unknown, before: number): number => (typeof value === 'number' && value >= 0 ? value : before), decoder = new TextDecoder();
   let tokens: KeyTokens | null = null, text = '', rest = '', stopped: string | null = null, isWhole = false, isCounted = false, isBusy = false, told = 0;
   /** The other side has the key; should it write it back, no letter of it goes on. */
@@ -261,5 +262,7 @@ async function heard(response: Response, model: KeyModel, signal: AbortSignal, k
   } catch { /* It broke off: what was counted so far is not all of it. */ }
   const isGood = isWhole && (stopped === 'end_turn' || stopped === 'stop_sequence') && text.trim() !== '' && !text.includes(key);
   if (isGood) tell(text.length);
-  return { text: isGood ? text : null, usd: isWhole && isCounted && tokens ? usdFor(model, tokens) : null, read: isCounted && tokens ? inOf(tokens) : null, isCut: stopped === 'max_tokens', isBusy };
+  const finalTokens = tokens as KeyTokens | null;
+  const countedTokens: AnswerTokens | undefined = isWhole && isCounted && finalTokens ? { in: inOf(finalTokens), out: finalTokens.out, ...(finalTokens.read > 0 ? { cached: finalTokens.read } : {}) } : undefined;
+  return { text: isGood ? text : null, usd: isWhole && isCounted && finalTokens ? usdFor(model, finalTokens) : null, read: isCounted && finalTokens ? inOf(finalTokens) : null, isCut: stopped === 'max_tokens', isBusy, ...(countedTokens ? { tokens: countedTokens } : {}) };
 }

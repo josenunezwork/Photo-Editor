@@ -10,7 +10,8 @@ import { MOST_MEND_QUESTIONS, type MendQuestions } from './deskLimits';
 import type { DeskTools } from './deskToolsPort';
 import { canTestDesk, deskEnv } from './lockedPython';
 import { goInOneGo, mainOf } from './oneGo';
-import { changedBy, programIn, stageIn, stagesOf } from './programStages';
+import { runOwnProgram } from './ownProgram';
+import { changedBy, pastLook, programIn, stageIn, stagesOf } from './programStages';
 import { openPyDesk, type PyDesk } from './pyDesk';
 import { showsOnlyClose, type Finding, type Question } from './resultEye';
 
@@ -40,6 +41,18 @@ it('lays changes into the code, and none of them where one does not say for sure
   expect(laid('a = 2')).toBeNull();
   expect(stageIn(block(change('a = 1', 'a = 2')), { title: 'all', code })).toEqual({ title: 'all', code: code.replace('a = 1', 'a = 2') });
   expect(stageIn(block(change('z = 1', 'a = 2')), { title: 'all', code })).toBeNull();
+});
+
+it('goes past a look only where it is a statement of its own and what stands behind it is certain', () => {
+  const past = (code: string, isLast = true) => pastLook([{ title: 'all', code }, ...(isLast ? [] : [{ title: 'next', code: 'pass' }])], 0, 'rest')?.map((one) => one.code) ?? null, LOOK = "cg.look('x')", END = 'cg.finish(red)';
+  expect(past(`a = 1\n${LOOK}  # why\n\n${END}`)).toEqual([`a = 1\n${LOOK}  # why`, END]);
+  expect(past(`cg.look(')',\n  # )\n  )\n${END}`)).toEqual(["cg.look(')',\n  # )\n  )", END]);
+  expect(past(`note = """\ncg.look('no')\n"""\n# cg.look('no')\n${LOOK}\n${END}`)![1]).toBe(END);
+  expect(past(LOOK, false)).toEqual([LOOK]);
+  expect(past(`${LOOK}\nred[:4] = 0`, false)).toEqual([LOOK, 'red[:4] = 0']);
+  for (const not of [`if a:\n    ${LOOK}\n${END}`, `for a in b:\n    ${LOOK}\n${LOOK}\n${END}`, `def peek():\n    ${LOOK}\npeek()\n${LOOK}\n${END}`, `if a: ${LOOK}\n${END}`, `x = (\n${LOOK})\n${END}`, `x = \\\n${LOOK}\n${END}`, `${LOOK}; a = 1\n${END}`, `print("${LOOK}")\n${END}`, `# ${LOOK}\n${END}`, `peek = cg.look\n${LOOK}\n${END}`, `${LOOK}\npeek = cg.look\n${END}`, `from cg import show, look\n${LOOK}\n${END}`, END]) expect([not, past(not), past(not, false)]).toEqual([not, null, null]);
+  // In the last stage something must be there to hand over with.
+  for (const not of [LOOK, `${LOOK}\n# ${END}`, `${LOOK}\nred[:4] = 0`, `${LOOK}\nprint('${END}')`]) expect(past(not)).toBeNull();
 });
 
 /** What a model gives that was asked for changes and did not keep to their form. */
@@ -317,6 +330,55 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     expect(second!.said.flatMap((one) => (typeof one === 'string' ? [] : [one.jpeg.split('/').at(-1)]))).toContain('002-1.jpg');
     expect(words('goOn')[0]).toMatch(/You wanted to see: whether the mask is whole\n\nIt printed:\nran one\n4680\.0/u);
     expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
+  });
+
+  /** The sixth answer after a look is `last`: with it no look is left. */
+  const spent = (last: string, more: Answers = {}): Answers => ({ program: () => block("cg.look('more')"), goOn: (nth) => block(nth < 6 ? "cg.look('more')" : last), look: () => fine, ...more });
+  const MADE = `${ONE}\n${TWO}`, asks = (asked: readonly Question[]): unknown => ['goOn', 'crash'].map((about) => asked.filter((one) => one.about === about).length);
+
+  it('goes past a used-up look by itself, into the stages that stand and into what is behind it', async () => {
+    const { asked, end, folder, printed, record } = await go(spent(`${MADE}\ncg.show(red)\ncg.look('the red')\n# stage: clear the top\nred[:4] = 0\ncg.look('the top')\nprint('on')\ncg.look('again')\nprint('and on')\ncg.finish(red, 'It is red.')`));
+    expect([end.end, asks(asked), printed.slice(6)]).toEqual(['done', [6, 0], ['ran one', 'ran two', '', 'on', 'and on']]);
+    expect(record.ran.slice(6).map(({ look, views, why }) => [look, views.length, why])).toEqual([[null, 0, null], ['the red', 0, null], ['the top', 0, null], ['again', 0, null], [null, 0, null]]);
+    expect(await firstPixel(end.files[0]!)).toEqual([0, 0, 0, 0]);
+    expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
+    // The kept program is all that ran, and runs from its start to its end.
+    expect(record.program.slice(6).map(({ code }) => code)).toEqual(record.ran.slice(6).map(({ code }) => code));
+    const own = await runOwnProgram({ folder: join(folder, 'own'), given: [join(home, 'cup.png')], program: record.program, name: 'program.py', tools: countingTools(), signal: new AbortController().signal, isUnmeasured: true });
+    expect([own.end, own.made?.note]).toEqual(['finished', 'It is red.']);
+    expect(await firstPixel(join(own.made!.folder, own.made!.files[0]!), 40)).toEqual([250, 90, 90, 255]);
+  });
+
+  it('still asks at a look that is allowed, whatever stands behind it', async () => {
+    const { asked, printed } = await go({ program: () => block(`${ONE}\ncg.look('the mask')\ncg.finish(img)`), goOn: () => block(`${TWO}\n${THREE}`), look: () => fine });
+    expect([asks(asked), printed]).toEqual([[1, 0], ['ran one', 'ran two', 'ran three']]);
+  });
+
+  it('mends what stops behind a used-up look, and nothing before it', async () => {
+    const { asked, end, words, printed } = await go(spent(`${MADE}\ncg.look('the red')\nmissing\ncg.finish(red, 'It is red.')`, { crash: () => block("cg.finish(red, 'It is red.')") }));
+    expect([end.end, asks(asked), printed.filter((one) => one.startsWith('ran'))]).toEqual(['done', [6, 1], ['ran one', 'ran two']]);
+    expect(words('crash')[0]).toContain("name 'missing' is not defined");
+    expect(words('crash')[0]).not.toContain("print('ran two')");
+  });
+
+  it('asks as before where a helper or a second name may have looked, and loses nothing', async () => {
+    const between = `peek('deep')\nred[:4] = 0\ncg.look('x')\n# stage: hand it over\ncg.finish(red, 'It is red.')`;
+    const answers = { crash: () => block("red = img.copy()\nred[mask > 0.5, 1:3] = 90\nred[:4] = 0\ncg.finish(red, 'It is red.')") };
+    for (const named of ['def peek(what):\n    cg.look(what)', 'peek = cg.look']) {
+      // The name is given in a stage before the one that calls it, and in that one itself.
+      for (const joint of ['\n# stage: call\n', '\n']) {
+        if (joint === '\n' && named.startsWith('def')) continue;
+        const { asked, end } = await go(spent(`${MADE}\n${named}${joint}${between}`, answers));
+        expect([end.end, asks(asked)]).toEqual(['done', [6, 1]]);
+        expect(await firstPixel(end.files[0]!)).toEqual([0, 0, 0, 0]);
+      }
+    }
+  });
+
+  it('asks as before where it cannot be sure what is behind a used-up look', async () => {
+    const answers = { crash: () => block("cg.finish(cg.open('cup.png')[:40])") };
+    const each = await Promise.all(["if True:\n    cg.look('x')\ncg.finish(cg.open('cup.png'))", "cg.look('x')\nprint('no end')"].map(async (last) => asks((await go(spent(last, answers))).asked)));
+    expect(each).toEqual([[6, 1], [6, 1]]);
   });
 
   it('lets a program look six times and no more', async () => {

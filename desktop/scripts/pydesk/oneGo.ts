@@ -7,12 +7,14 @@
 import { copyFile, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
+import type { AnswerTokens } from '@/lib/automation/askChain/types';
+
 import { ANEW_FROM_THERE, ANY_STAGE, programSaid, rewritten, stagesFrom, TAKEN_OUT } from './anyStage';
 import { deskGuide } from './deskGuide';
 import { MOST_LOOKS, MOST_MEND_QUESTIONS, PROGRAM_MS, type MendQuestions } from './deskLimits';
 import type { DeskTools } from './deskToolsPort';
 import type { CellLimits, EndFault, Shown, StageLeft } from './kernelProcess';
-import { changedBy, isNamedStage, namesSetIn, namesUsedLater, programIn, stageIn, stagesOf, type ProgramStage } from './programStages';
+import { changedBy, isNamedStage, namesSetIn, namesUsedLater, pastLook, programIn, stageIn, stagesOf, type ProgramStage } from './programStages';
 import { noFile } from './forPerson';
 import { openPyDesk, type CellResult, type Unchecked } from './pyDesk';
 import { openResultEye, type AskModel, type Doubted, type Finding, type Judged, type MadeResult, type Measured, type Question, type Said } from './resultEye';
@@ -93,7 +95,7 @@ export interface GoRecord {
   /** Checks that failed themselves. */
   broken: readonly string[];
   readonly redos: { readonly stage: number; readonly findings: readonly string[]; readonly isKept: boolean; readonly why: string }[];
-  readonly answers: { readonly to: Question['to']; readonly about: Question['about']; readonly usd: number; readonly ms: number; /** Of the answer: the rest of its time was thinking and waiting. */ readonly letters: number }[];
+  readonly answers: { readonly to: Question['to']; readonly about: Question['about']; readonly usd: number; readonly ms: number; /** Of the answer: the rest of its time was thinking and waiting. */ readonly letters: number; readonly tokens?: AnswerTokens }[];
   /** What ended the run early, although there was a result. */
   brokeOff: string | null;
   end: OneGoEnd | null;
@@ -190,8 +192,8 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
   const [guide, desk] = await Promise.all([reading, opening]).catch(async (error: unknown) => { await opening.then((one) => one.close(), () => undefined); throw error; });
 
   const ask: AskModel = async (question, stop) => {
-    const from = performance.now(), tell = async (usd: number, letters = 0): Promise<void> => { record.answers.push({ to: question.to, about: question.about, usd, ms: Math.round(performance.now() - from), letters }); await desk.addSpent(usd); };
-    try { const answer = await send(question, stop); await tell(answer.usd, answer.text.length); return answer; } catch (error) { await tell((error as { readonly usd?: number }).usd ?? 0); throw error; }
+    const from = performance.now(), tell = async (usd: number, letters = 0, tokens?: AnswerTokens): Promise<void> => { record.answers.push({ to: question.to, about: question.about, usd, ms: Math.round(performance.now() - from), letters, ...(tokens ? { tokens } : {}) }); await desk.addSpent(usd); };
+    try { const answer = await send(question, stop); await tell(answer.usd, answer.text.length, answer.tokens); return answer; } catch (error) { await tell((error as { readonly usd?: number }).usd ?? 0); throw error; }
   };
   let writer: 'small' | 'large' | 'lead' = 'large';
   const write = async (about: Question['about'], said: readonly Said[]): Promise<string> => { signal.throwIfAborted(); const answer = await ask({ to: 'writer', about, page: guide, said }, signal); writer = answer.by ?? writer; await desk.addWriter(guide, answer.model); return answer.text; };
@@ -249,15 +251,18 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     // Where all of it lies there, its last part hands over once more.
     for (let at = Math.min(other < 0 ? live.length : other, program.length - 1); ;) {
       signal.throwIfAborted();
+      // No look is left: the program goes on past this one, and nobody is asked.
+      const past = looks >= MOST_LOOKS && !answered.has(program[at]!) ? pastLook(program, at, `past look ${at + 1}`) : null;
+      if (past) program = program.toSpliced(at, 1, ...past);
       const stage = program[at]!;
       onStep(`Stage ${at + 1} of ${program.length}: ${stage.title}`, { does: 'run', stage: at, of: program.length, ...titleOf(stage) });
       const result = await desk.run(stage.code, undefined, live[at]?.result.cell), { asked: question, finished, left, look, stayed = [] } = result, files = finished?.files ?? [];
-      const isOver = look !== null && !answered.has(stage) && looks >= MOST_LOOKS ? `All ${MOST_LOOKS} looks are used. Go on without one to cg.finish.` : null;
+      const isPassed = past !== null && look !== null, isOver = !isPassed && look !== null && !answered.has(stage) && looks >= MOST_LOOKS ? `All ${MOST_LOOKS} looks are used. Go on without one to cg.finish.` : null;
       const nothing = isOver ?? (look !== null ? null : !finished ? at === program.length - 1 ? 'The program ended without cg.finish(result, note).' : null 
         : files.length ? null : noFile(stayed)), trouble = result.why ?? (question ? null : nothing);
       live.splice(at);
       live.push({ stage, isGood: trouble === null, result });
-      record.ran.push({ stage: at, title: stage.title, code: stage.code, cell: result.cell, printed: result.printed, why: trouble, ms: result.ms, picture: left?.seen?.file ?? null, look, views: result.views.map(({ file }) => file) });
+      record.ran.push({ stage: at, title: stage.title, code: stage.code, cell: result.cell, printed: result.printed, why: trouble, ms: result.ms, picture: left?.seen?.file ?? null, look, views: isPassed ? [] : result.views.map(({ file }) => file) });
       if (result.goals) record.goals = result.goals;
       if (trouble === null && left?.seen && !left.seen.isMask) onLeft({ path: join(folder, 'views', left.seen.file), ...(left.seen.large ? { large: join(folder, 'views', left.seen.large) } : {}), name: left.seen.name, stage: at, width: left.seen.width, height: left.seen.height });
       await save();
@@ -275,7 +280,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
         continue;
       }
       if (question) throw new Refused(question, question);
-      if (look !== null && !(answered.has(stage) && at < program.length - 1)) {
+      if (look !== null && !isPassed && !(answered.has(stage) && at < program.length - 1)) {
         looks += 1;
         onStep(`It stops to look: ${look}`, { does: 'goOn', stage: at, of: program.length, ...titleOf(stage), why: look });
         // What a program with stages had planned after this is written anew by what is seen.
@@ -301,7 +306,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
   let best: Made | null = null, judged: Judged | null = null, isByLook = false;
   const go = async (eye: Awaited<ReturnType<typeof openResultEye>>): Promise<OneGoEnd> => {
     const words = await Promise.all(texts.map(async (path) => wordsOf(basename(path), await readFile(path, 'utf8'))));
-    const given = eye.photos.flatMap(({ name, says, view }): Said[] => [`Given: ${name} (${says}):`, { jpeg: view }]);
+    const given = eye.photos.flatMap(({ name, outline, says, view }): Said[] => [`Given: ${name} (${says}):`, ...(view ? [{ jpeg: view }] : []), ...(outline ? [outline] : [])]);
     first = [...given, ...earlier, [...words, `The wish:\n${wish}`].join('\n\n')];
     onStep('The program is written', { does: 'write' });
     const program = programIn(await write('program', first)) ?? programIn(await write('program', [...first, `${NO_BLOCK} Write the program as one whole block, shorter.`]));

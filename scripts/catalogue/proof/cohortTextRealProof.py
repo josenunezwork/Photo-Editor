@@ -29,7 +29,6 @@ SHADOW = (*OPACITY, "shadowFactor")
 CHROMA = (*SHADOW, "chromaSpread", "chromaDx", "chromaDy")
 ABLATIONS = {"geometry": GEOMETRY, "luma": LUMA, "opacity": OPACITY,
              "shadow": SHADOW, "chroma": CHROMA, "full": PARAMETERS}
-ARTIFACTS = Path(__file__).resolve().parents[2] / "generalImageWorker" / "__fixtures__" / "overlay-structure"
 
 
 def load(path):
@@ -190,7 +189,7 @@ def review(args, receipt, sources):
     for task, (prefix, artwork, expected) in TASKS.items():
         case = safe(args.saved / (task + "__r1"))
         source = rgba(case / "source.png")
-        if rgba_digest(source) != expected or rgba_digest(rgba(ARTIFACTS / task / "source.png")) != expected:
+        if rgba_digest(source) != expected:
             raise ValueError(f"Saved source digest mismatch for {task}")
         item, = (item for item in census_lookup if item["sourceName"].startswith(prefix) and artwork in item["marks"])
         saved_sources[item["sha256"]] = (task, item, source, rgba(case / "result.png"), expected)

@@ -1,6 +1,7 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { writePsdUint8Array } from 'ag-psd';
 import jpeg from 'jpeg-js';
 import { afterEach, expect, it, vi } from 'vitest';
 
@@ -383,6 +384,11 @@ it.runIf(canTestDesk())('a wish by a Python program says what goes where before 
   writeFileSync(join(here, 'eight/logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 1"><rect width="1" height="1"/></svg>');
   expect(await said(askPython({ ...wish, given: 'eight', out: 'out-of-eight' }, atTerminal))).toMatch(/Nothing was sent/u);
   expect(questions.at(-1)).toMatch(/^8 photos and 1 SVG drawing\./u);
+  // Of a layered file the names and the words go along, and the question says so.
+  mkdirSync(join(here, 'layered'));
+  writeFileSync(join(here, 'layered/card.psd'), writePsdUint8Array({ width: 8, height: 8, children: [{ name: 'Ground', left: 0, top: 0, imageData: { width: 8, height: 8, data: new Uint8ClampedArray(256).fill(255) } }] }));
+  expect(await said(askPython({ ...wish, given: 'layered', out: 'out-of-layered' }, atTerminal))).toMatch(/Nothing was sent/u);
+  expect(questions.at(-1)).toMatch(/^1 layered file\. .*the names of the layers in card\.psd and the words in them, small pictures and close-ups of the layered file and/u);
   expect(asked.askers).toBe(0);
 });
 

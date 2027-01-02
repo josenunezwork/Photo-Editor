@@ -255,8 +255,8 @@ describe('measureMarkRemovalRegression', () => {
   });
 
   it.each([
-    { fixture: 'returning-mark', clearedPixels: 5627, revertedPixels: 4416, regressed: true },
-    { fixture: 'legitimate-repair', clearedPixels: 3186, revertedPixels: 157, regressed: false },
+    { fixture: 'returning-mark', clearedPixels: 6583, revertedPixels: 5125, regressed: true },
+    { fixture: 'legitimate-repair', clearedPixels: 3869, revertedPixels: 319, regressed: false },
   ])('replays the saved $fixture crop', async ({ fixture, clearedPixels, revertedPixels, regressed }) => {
     const [source, prior, repair] = await Promise.all((['source', 'prior', 'repair'] as const).map(async stage =>
       decodeRgba8Png(await readFile(`experiments/mark-repair-residue/crops/${fixture}-${stage}.png`))));

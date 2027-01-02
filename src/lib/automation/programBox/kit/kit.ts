@@ -17,7 +17,7 @@ import { effectsOn } from './effects';
 import { colorsOf, haveSameNumbers, SAME as PLAIN, withEffectColors, type FileColors } from './fileColors';
 import { storedPicture } from './finished';
 import { findName, giveResult, quoted, waitable, type KitFolder } from './folder';
-import { blankPicture, checkedPicture as checked, colorText, fill, inRange, readColor, resize, type Box, type Picture } from './pictures';
+import { blankPicture, checkedPicture as checked, colorText, fill, inkBox, inRange, readColor, resize, type Box, type Picture } from './pictures';
 import { sameTo, stretchMiddle } from './layout';
 import { markOfMade } from './madeHere';
 import { boxIn } from './places';
@@ -29,7 +29,7 @@ import { noSlip } from './slips';
 import { photoInto } from './smartObject';
 import { rememberSigns } from './standing';
 import { alignedAsLaid, recordOfWords } from './textLayer';
-import { checkWhole, rememberDpi, rememberLaid, rememberLayer, variantOf } from './whole';
+import { checkWhole, rememberDpi, rememberLaid, rememberLayer, rememberOpen, variantOf } from './whole';
 
 const LABELS: readonly LayerColor[] = ['none', 'red', 'orange', 'yellow', 'green', 'blue', 'violet', 'gray'];
 const EFFECTS: ReadonlySet<string> = new Set(['disabled', 'scale', 'dropShadow', 'innerShadow', 'outerGlow', 'innerGlow', 'bevel', 'solidFill', 'satin', 'stroke', 'gradientOverlay', 'patternOverlay']);
@@ -77,6 +77,12 @@ const redOf = (record: LayerRecord): Uint8Array | undefined => record.channels.f
 /** Layers of files a program has saved, with pictures that are old: whoever opens one again must know it. */
 /** What a file saves into. No field of it: a program holds the file, and would reach the names and the tools behind it. */
 const folders = new WeakMap<object, KitFolder>();
+const states = new WeakMap<KitFolder, readonly (readonly unknown[])[]>();
+/** Of each layer that was laid, whether anything of it is painted. It holds no layer: many files pass through one run. */
+interface Laid { name: string; isPainted: boolean }
+const laidIn = new WeakMap<KitFolder, Set<Laid>>();
+/** Names of the layers that are empty at the end. One clean photo among many is none: there a layer of that name is painted in another. */
+export const neverPainted = (folder: KitFolder): { readonly missing?: readonly string[] } => { const all = [...laidIn.get(folder) ?? []], missing = [...new Set(all.map(({ name }) => name))].filter((name) => !all.some((one) => one.name === name && one.isPainted)); return missing.length ? { missing } : {}; };
 const savedOld = new WeakMap<KitFolder, Map<string, readonly (Old | undefined)[]>>();
 const colorsIn = ({ text, vectorFill }: PsdLayer): string[] => {
   const all = vectorFill ? [vectorFill.type === 'color' ? vectorFill.color : undefined] : text ? [text.style, ...(text.styleRuns ?? []).map(({ style }) => style)].flatMap((style) => style?.fillColor ?? []) : [];
@@ -118,6 +124,8 @@ export class Layer {
   set name(name: string) {
     if (typeof name !== 'string' || !name) throw new Error('A layer name is a text with at least one letter.');
     this.become(records.withName(this.doc.file, this.record, name));
+    const laid = this.doc.laid.get(idOf(this.record));
+    if (laid) laid.name = name;
   }
   get kind(): LayerKind {
     const { adjustment, placedLayer, text, vectorFill, vectorMask } = this.facts;
@@ -300,6 +308,7 @@ export class Layer {
     const made = inOrder(this.inside ?? []).find((layer) => (layer.facts.id ?? 0) >= this.doc.firstMadeId);
     if (made) throw new Error(`“${made.name}” was made by this program and lies in “${this.name}”, so it would go with it. Take it out first: layer.put('above', group).`);
     this.takeOut();
+    this.doc.forgetLaid(this);
   }
 
   /** A second one right above it and what is clipped to it, or on top of another file. What is clipped to it is not copied. */
@@ -397,6 +406,7 @@ export class Layer {
     if (kind !== 'picture' && !turnIntoPicture) throw new Error(`“${this.name}” is a ${kind}: as a plain picture it can no longer be edited as one. ${kind === 'text' ? 'For other words use setText(), for another size resize({ width }). ' : kind === 'smart object' ? 'To put it inside the smart object: await layer.replaceContents(picture). ' : ''}If that is wanted: setPicture(picture, { turnIntoPicture: true }).`);
     this.doc.noteColors();
     rememberLayer(this, picture);
+    if (inkBox(checked(picture))) this.doc.noteLaid(this, true);
     return this.become(records.withPixels(this.doc.file, this.record, this.ownNumbers(checked(picture)), kind !== 'picture'), null);
   }
   /** What was taken out of this layer and is still the same gets back the numbers it had: sRGB has none for strong colors. */
@@ -643,6 +653,10 @@ export class Doc {
   private readonly notes = new Map<string, string>();
   /** Layers that `add` made of words, until they are saved. */
   private readonly written = new Set<Layer>();
+  /** By the number of the layer: a program holds a layer in a wrapper of its own. */
+  readonly laid = new Map<number, Laid>();
+  /** Numbers of layers that were asked for without a picture. */
+  private readonly mayBeEmpty = new Set<number>();
   private linked: { id: string; name: string; data?: Uint8Array }[] | null = null;
   private nextId: number;
   /** Layers with this number or a higher one were made by the program. */
@@ -751,18 +765,33 @@ export class Doc {
     return [`${dimensionText(this.width, this.height, '')}${this.dpi && has('place') ? ` ${this.dpi.toString()} dpi` : ''}`, ...this.layers.flatMap((layer) => line(layer, 0))].join('\n');
   }
 
-  /** On top of everything. It lies where the picture says it does. What `words` made is a text layer, every other picture a picture. */
-  add(given: Picture, { name: called = 'Picture', left: x, top: y }: { name?: string; left?: number; top?: number } = {}): Layer {
+  /** On top of everything. It lies where the picture says it does. What `words` made is a text layer, every other picture a picture. `empty`: it may be wholly clear. */
+  add(given: Picture, { empty = false, name: called = 'Picture', left: x, top: y }: { name?: string; left?: number; top?: number; empty?: boolean } = {}): Layer {
     this.assertCanWritePixels('add');
     const picture = inOneLight(this.inside, given, () => this.layers), left = x === undefined ? picture.left : x + picture.left - given.left, top = y === undefined ? picture.top : y + picture.top - given.top;
     const name = nameGiven(called);
     this.noteColors();
     const laid = { ...this.colors.into(checked(picture)), left: Math.round(left), top: Math.round(top) }, words = recordOfWords(this.file, () => ({ name, id: this.freshId() }), picture, laid, this.colors.intoColor);
     if (words && 'why' in words) this.note(`“${name}” is a picture and no text layer: ${words.why}.`);
-    if (!words || 'why' in words) return rememberLayer(this.lay(laid, name), picture);
-    const layer = this.onTop(words);
-    this.written.add(layer);
+    const isText = words && !('why' in words), layer = isText ? this.onTop(words) : this.lay(laid, name);
+    if (isText) this.written.add(layer);
+    if (empty) this.mayBeEmpty.add(idOf(layer.record)); else this.noteLaid(layer, inkBox(laid) !== null);
     return rememberLayer(layer, picture);
+  }
+  noteLaid(layer: Layer, isPainted: boolean): void {
+    const folder = folders.get(this)!, id = idOf(layer.record), one = this.laid.get(id) ?? { name: layer.name, isPainted };
+    one.isPainted = isPainted;
+    this.laid.set(id, one); laidIn.set(folder, (laidIn.get(folder) ?? new Set()).add(one));
+    if (!isPainted) folder.print(`The layer “${one.name}” is empty or lies outside the picture: nobody would see it.`);
+  }
+  forgetLaid(layer: Layer): void { const one = this.laid.get(idOf(layer.record)); if (one) laidIn.get(folders.get(this)!)?.delete(one); }
+  private isSeen(picture: Picture): boolean { const box = inkBox(picture); return box !== null && box.right > 0 && box.bottom > 0 && box.left < this.width && box.top < this.height; }
+  /** The number of how the open picture is now: the same number, the same look. */
+  private state(): number {
+    const now = [this.width, this.height, ...this.inside.flatMap((layer) => recordsOf(layer))], folder = folders.get(this)!, all = states.get(folder) ?? [], at = all.findIndex((one) => one.length === now.length && one.every((part, n) => part === now[n]));
+    if (at >= 0) return at;
+    states.set(folder, [...all, now]);
+    return all.length;
   }
   lay(picture: Picture, name: string): Layer { return this.onTop(records.makeRecords(this.file, { name, id: this.freshId() }, picture)[0]!); }
   private onTop(record: LayerRecord): Layer {
@@ -805,7 +834,8 @@ export class Doc {
     if (this.file.depth !== 8 || this.file.mode !== 3) this.assertCanWritePixels('draw');
     checkWhole(this.width, this.height, inOrder(this.inside));
     if (!colorsOf(this.file.resources)) folders.get(this)!.print('This file has a color profile that cannot be read here: in pictures of it colors can look a little different than in Photoshop.');
-    return rememberLights(this.inside, rememberSigns(rememberLaid(this.outside(this.drawnHere()), inOrder(this.inside)), inOrder(this.inside)));
+    const drawn = rememberLights(this.inside, rememberSigns(rememberLaid(this.outside(this.drawnHere()), inOrder(this.inside)), inOrder(this.inside)));
+    return this.atStart ? rememberOpen(drawn, this.state()) : drawn;
   }
   private drawnHere(): Picture { return drawLayers(blankPicture(this.width, this.height), this.inside.map((layer) => layer.drawable())); }
   /** A finished picture of this file, for whoever gets it without the file: in sRGB, and as large on paper. */
@@ -816,7 +846,7 @@ export class Doc {
   /** A second one just like it, to be changed apart from it. */
   again(): Doc {
     const next = new Doc({ ...this.file, records: this.inside.flatMap((layer) => recordsOf(layer)) }, this.path, folders.get(this)!);
-    next.original = this.original; next.atStart = this.atStart;
+    next.original = this.original; next.atStart = this.atStart; for (const id of this.mayBeEmpty) next.mayBeEmpty.add(id);
     for (const [about, sentence] of this.notes) next.note(sentence, about);
     return next;
   }
@@ -866,10 +896,15 @@ export class Doc {
   private giveLayers(): SaveReport {
     if (!this.atStart) throw new Error(`saveCopy needs a name for the copy, like 'name-new.psd'.`);
     const fresh = [...this.all()].reverse().filter(({ inside, record, shown }) => !inside && shown && !this.original.records.includes(record) && record.rect.right > record.rect.left && record.rect.bottom > record.rect.top);
-    const given = fresh.map((layer) => ({ name: layer.name, opacity: layer.opacity, blendMode: layer.blendMode, picture: layer.alone() }));
+    const all = fresh.map((layer) => ({ name: layer.name, opacity: layer.opacity, blendMode: layer.blendMode, picture: layer.alone(), mayBeEmpty: this.mayBeEmpty.has(idOf(layer.record)) })), given = all.filter(({ mayBeEmpty, picture }) => mayBeEmpty || this.isSeen(picture));
+    // A layer of the person's own file that was empty before is nothing that is missing now.
+    const own = new Set(this.original.records.map(idOf));
+    for (const [at, layer] of fresh.entries()) if (!own.has(idOf(layer.record))) this.noteLaid(layer, given.includes(all[at]!));
+    if (all.length && !given.length) throw new Error(`${emptyLayer(all[0]!.name)} Did the person ask for an empty layer: doc.add(picture, { name, empty: true }).`);
+    const ofOpen = this.state();
     this.checkLaidOn(this.atStart, given.map(({ blendMode, name, opacity, picture }): Drawable => ({ name, opacity, blendMode, hidden: false, fillOpacity: 1, clipping: false, inside: null, facts: {}, isStale: false, pixels: () => picture, coverage: () => null })));
     if (!given.length) throw new Error('There is no new or changed layer to give back. Add one with doc.add(picture, { name }).');
-    for (const { blendMode, name, opacity, picture: { data, height, left, top, width } } of given) giveResult(folders.get(this)!, { kind: 'layer', name, left, top, width, height, opacity, blendMode, bytes: new Uint8Array(data) }, /./u, '');
+    for (const { blendMode, name, opacity, picture: { data, height, left, top, width } } of given) giveResult(folders.get(this)!, { kind: 'layer', name, left, top, width, height, opacity, blendMode, ofOpen, bytes: new Uint8Array(data) }, /./u, '');
     return { notes: this.noted };
   }
   /** Nothing of the open picture itself changes: the new layers laid on top of it must look like this doc does. Whatever else was done to it would be lost without a word. */
@@ -910,6 +945,10 @@ export class Doc {
   }
 }
 
+/** The number of a layer in its file. */
+const idOf = ({ blocks }: LayerRecord): number => { const data = blocks.find(({ key }) => key === 'lyid')?.data; return data ? new DataView(data.buffer, data.byteOffset).getUint32(0) : -1; };
+/** The usual reasons: nothing was painted on a clear picture, or a mask hides all of it. */
+const emptyLayer = (name: string): string => `The layer “${name}” is empty: every pixel of it is clear, so nobody would see it. Paint it first, like change(fill(width, height, 'transparent'), (r, g, b, a, x, y) => [60, 45, 30, 90]), or leave it out and do not speak of it.`;
 const matches = (text: string, pattern: RegExp): boolean => new RegExp(pattern.source, pattern.flags.replace('g', '')).test(text);
 const recordsOf = (layer: Layer): LayerRecord[] => (layer.inside ? [layer.end!, ...layer.inside.flatMap(recordsOf), layer.record] : [layer.record]);
 
@@ -919,7 +958,6 @@ const lookOf = ({ blend, blocks, channels, clipping, flags, mask, opacity, range
 
 /** Lists with one entry for each layer, and choices by number, follow the layers. */
 function keptResources(resources: readonly Resource[], before: readonly LayerRecord[], now: readonly LayerRecord[], notes: string[]): Resource[] {
-  const idOf = ({ blocks }: LayerRecord): number => { const data = blocks.find(({ key }) => key === 'lyid')?.data; return data ? new DataView(data.buffer, data.byteOffset).getUint32(0) : -1; };
   const old = now.map((record) => before.findIndex((own) => own === record || (idOf(own) > 0 && idOf(own) === idOf(record) && own.blocks.some(({ key }) => key === 'lsct') === record.blocks.some(({ key }) => key === 'lsct'))));
   const isGone = before.some((_, index) => !old.includes(index));
   if (isGone && resources.some(({ id }) => id === 1065)) notes.push('The file has layer comps, and some of them name a layer that is no longer there.');

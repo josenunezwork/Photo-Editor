@@ -84,7 +84,7 @@ export async function renderProjectThumbnail(request: ProjectThumbnailRequest): 
         await writeGridDerivative(tileDocumentId, { edge: Math.max(canvas.width, canvas.height), displayUrl: keptUrl });
       }
     }
-    canvas = await resizedToEdge(canvas, request.edge);
+    canvas = resizedToEdge(canvas, request.edge);
   } else {
     const { file, width, height } = request.source;
     canvas = await renderFileToCanvas(file, width, height, request.edge);
@@ -341,7 +341,6 @@ async function decodeScaledJpegCanvas(
   if (Math.abs(width / height - aspect) > aspect * 0.05) return null;
 
   let decoder = null as ScaledFrameDecoder | null;
-  let bitmap = null as ImageBitmap | null;
   let frameCanvas = null as OffscreenCanvas | null;
   try {
     decoder = new Decoder({
@@ -372,17 +371,10 @@ async function decodeScaledJpegCanvas(
       frameCanvas = null;
       return exact;
     }
-    bitmap = await createImageBitmap(frameCanvas, {
-      premultiplyAlpha: 'none',
-      resizeWidth: targetWidth,
-      resizeHeight: targetHeight,
-      resizeQuality: 'high',
-    });
-    return canvasFromBitmap(bitmap);
+    return resizedToEdge(frameCanvas, Math.max(targetWidth, targetHeight));
   } catch {
     return null;
   } finally {
-    bitmap?.close();
     decoder?.close();
     if (frameCanvas) frameCanvas.width = 0;
   }
@@ -405,19 +397,13 @@ async function canvasFromDataUrl(url: string): Promise<OffscreenCanvas | null> {
   }
 }
 
-/** The canvas itself when it already fits `edge`, else a high-quality resample to fit it. */
-async function resizedToEdge(canvas: OffscreenCanvas, edge: number): Promise<OffscreenCanvas | null> {
+/**
+ * The canvas itself when it already fits `edge`, else one in which every pixel counts. Neither `createImageBitmap` nor `drawImage` does that
+ * when the source is a canvas: Chromium takes no notice of the quality asked for, and cloth comes out as hard speckle.
+ */
+function resizedToEdge(canvas: OffscreenCanvas, edge: number): OffscreenCanvas | null {
   const longEdge = Math.max(canvas.width, canvas.height);
   if (longEdge <= edge) return canvas;
-  const scale = edge / longEdge;
-  const bitmap = await createImageBitmap(canvas, {
-    resizeWidth: Math.max(1, Math.round(canvas.width * scale)),
-    resizeHeight: Math.max(1, Math.round(canvas.height * scale)),
-    resizeQuality: 'high',
-  });
-  try {
-    return canvasFromBitmap(bitmap);
-  } finally {
-    bitmap.close();
-  }
+  const { width, height } = canvas, data = canvas.getContext('2d')?.getImageData(0, 0, width, height).data;
+  return data ? canvasFromPixelBuffer(downsamplePixelBuffer({ width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }, edge)) : null;
 }

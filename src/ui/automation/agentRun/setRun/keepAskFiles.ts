@@ -1,7 +1,6 @@
 /** Keeps what the new Ask made of a project's photos in that project: the one picture of a photo as its new version, by the way a set keeps its results; every other picture as a new photo. All of it is one step of the project's Undo. */
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { readLinkedFile } from '@/lib/library/linkedSource';
-import { addedPhotoMark, type ProjectChange } from '@/lib/library/projectChangeUndo';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import { pixelsToLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -35,48 +34,33 @@ async function addPhoto(projectId: string, { picture, title }: MadePicture): Pro
   return ref;
 }
 
-/** One step for both: Undo takes the versions back by their own way, then the new photos out. */
-function withAdded(projectId: string, versions: ProjectChange | null, refs: readonly LibraryDocumentRef[]): ProjectChange | null {
-  const project = useLibraryStore.getState().projects.find(({ id }) => id === projectId);
-  if (!project || refs.length === 0) return versions;
-  const added: ProjectChange = { projectId, createdAt: project.createdAt, field: 'added', changes: refs.map(ref => ({ id: ref.id, before: null, after: addedPhotoMark(ref) })) };
-  if (!versions?.kept) return added;
-  const { kept } = versions;
-  let isOut = false;
-  return { ...versions, kept: { ...kept, undo: async (only) => {
-    const back = await kept.undo(only);
-    if (only || isOut || back.status !== 'done') return back;
-    const out = await useLibraryStore.getState().undoProjectChange(added);
-    isOut = out.status === 'done' && !out.staysNewest;
-    const said = [back.said, out.said ?? (out.restored > 0 ? COPY.takenOut(out.restored) : ''), out.changedSince > 0 && !out.said ? COPY.stayed(out.changedSince) : ''].filter(Boolean).join(' ');
-    return { ...back, restored: back.restored + out.restored, changedSince: back.changedSince + out.changedSince, missing: back.missing + out.missing, said, ...(out.staysNewest ? { staysNewest: true as const } : {}) };
-  } } };
-}
-
 /** `tell` hears of each that is kept. Throws words for the person when one could not be kept; what was kept before it stays, with its Undo. */
 export const keepAskFiles: HomeProject['keep'] = async (projectId, made, words, signal, onPicture, tell) => {
   const why = new Map<number, 'unsaved' | 'changed' | 'open'>(), alone = made.flatMap(({ of }, at) => (of ? [] : [at])), versions: Parameters<typeof keepSet>[1][number][] = [];
   let failed: string | null = null, count = 0;
   for (const [at, one] of made.entries()) if (one.of) {
+    if (signal.aborted) return;
     const facts = await factsOf(one.of);
+    if (signal.aborted) return;
     if (facts === null) why.set(at, 'changed'); else versions.push({ tileId: String(at), ref: one.of.ref, file: facts === 'saved' ? null : facts, picture: () => { onPicture(count); return one.picture(); } });
   }
+  if (signal.aborted) return;
   await keepSet(projectId, versions, words, signal, (one) => {
     const at = Number(one.tileId);
-    if ('tile' in one) { count += 1; tell(at, { is: 'version' }); return; }
+    if ('tile' in one) { count += 1; tell(at, { is: 'version' }, { id: made[at]!.of!.ref.id, tile: one.tile }); return; }
     const reason = ([[COPY.unsaved, 'unsaved'], [COPY.changed, 'changed'], [COPY.isOpen, 'open']] as const).find(([says]) => says === one.refused);
     if (reason) why.set(at, reason[1]); else failed ??= one.refused;
-  }, async (change) => {
-    const refs: LibraryDocumentRef[] = [];
+  }, { most: made.length, put: async (add) => {
     // With no room left the next one fails, too.
     for (const at of [...alone, ...why.keys()].sort((a, b) => a - b)) {
       if (signal.aborted || failed !== null) break;
       onPicture(count);
-      try { refs.push(await addPhoto(projectId, made[at]!)); } catch (error) { failed = error instanceof StorageFullError ? error.message : COPY.failed; break; }
+      let added: LibraryDocumentRef;
+      try { added = await addPhoto(projectId, made[at]!); add(added); } catch (error) { failed = error instanceof StorageFullError ? error.message : COPY.failed; break; }
       count += 1;
-      tell(at, { is: 'photo', ...(why.has(at) ? { why: why.get(at)! } : {}) });
+      tell(at, { is: 'photo', ...(why.has(at) ? { why: why.get(at)! } : {}) }, { id: added.id, tile: added.source.kind === 'snapshot' ? added.source.tileDocumentId : '' });
     }
-    return withAdded(projectId, change, refs);
-  });
+  } });
+  if (!signal.aborted && count < made.length) failed ??= COPY.failed;
   if (failed !== null) throw new Error(failed);
 };

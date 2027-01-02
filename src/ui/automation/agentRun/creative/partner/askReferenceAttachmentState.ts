@@ -47,8 +47,9 @@ export const ASK_REFERENCE_USES: readonly AskReferenceUse[] = Object.freeze(['ma
 /**
  * Where Send would take the words in the box right now, as the host reads it for its route line: `engine` when the
  * image engine would answer (and so take the attached image), `device` when Ask answers here, null when not known.
+ * `ask`: the line under the box says that the image goes, and the press sends it. `ask-unsaid`: it would go, and no line has said so yet.
  */
-export type AskReferenceRoute = 'engine' | 'device' | null;
+export type AskReferenceRoute = 'engine' | 'device' | 'ask' | 'ask-unsaid' | null;
 
 /**
  * The pill's second line. It is said only for a route the host has read; an unknown route says nothing rather than
@@ -57,6 +58,7 @@ export type AskReferenceRoute = 'engine' | 'device' | null;
 export function askReferenceRouteLine(route: AskReferenceRoute | undefined): string | null {
   if (route === 'engine') return ASK_REFERENCE_DROP_COPY.sent;
   if (route === 'device') return ASK_REFERENCE_DROP_COPY.stays;
+  if (route === 'ask') return ASK_REFERENCE_DROP_COPY.goes;
   return null;
 }
 
@@ -178,6 +180,14 @@ export function handoffAskReferenceOnSubmit(documentId: string | null, words: st
     noteAskTurnImage(submitted.turn, 'left');
     write({ staged: Object.freeze({ ...current, unused: true }), submitted });
   }, ASK_REFERENCE_UNUSED_AFTER_MS);
+}
+
+/** The press with these words sent nothing, and they stand in the box still: their image was not handed over either. */
+export function withdrawAskReference(documentId: string | null, words: string): void {
+  if (!peekAskReference(documentId, words)) return;
+  stopUnusedTimer();
+  forgetAskTurnImage();
+  write({ staged: state.staged, submitted: null });
 }
 
 /** The sent attachment for this document and these words, without taking it. */

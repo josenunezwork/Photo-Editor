@@ -681,3 +681,5 @@ A record that says "draft" in its name or status keeps that status until somebod
 | 2349 | [The Python desk cuts out with the app's stronger model, settles by code what only one of two models saw, and says what it was made without](2349-the-python-desk-cuts-out-with-the-app-s-stronger-model.md) |
 | 2350 | [Draft: Ask for many photos is one sheet](2350-draft-ask-for-many-photos-is-one-sheet.md) |
 | 2351 | [Draft: Ask for one photo is a stage](2351-draft-ask-for-one-photo-is-a-stage.md) |
+| 2352 | [Draft ADR — Layered files that a person gives go into the Python desk](2352-draft-adr-layered-files-that-a-person-gives-go-into-the.md) |
+| 2353 | [Draft ADR — Gemini Helium (low) takes Sonnet’s place on Ask’s ladder](2353-draft-adr-gemini-helium-low-takes-sonnet-s-place-on-ask-s.md) |

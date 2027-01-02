@@ -96,6 +96,17 @@ say(clear=now[:6, :6, 3].max(), color=now[now[..., 3] == 255].mean(0).tolist(), 
     expect(said.same.every(Boolean)).toBe(true);
   });
 
+  it('reaches each of two groups of one name by a number, hides one of them and moves the other', async () => {
+    const said = await facts<{ names: string[]; hidden: string[]; places: number[][] }>(`
+two = cg.doc(360, 440); two.add(ground, 'Ground')
+for n in range(2): two.group([two.add(plate, f'Part {n}', at=(20 + 150 * n, 20))], 'Box')
+two.save('twins.psd')
+twins = cg.layered('twins.psd').set({'Box 1': None}).move('Box 2', at=(40, 60))
+say(names=[(one.name, one.group) for one in twins.layers], hidden=[one.name for one in twins.layers if one.hidden], places=[one.place[:2] for one in twins.layers if one.kind == 'group'])`);
+    expect(said.names).toEqual([['Box 1', null], ['Part 1', 'Box 1'], ['Box 2', null], ['Part 0', 'Box 2'], ['Ground', null]]);
+    expect([said.hidden, said.places]).toEqual([['Box 1', 'Part 1'], [[170, 20], [40, 60]]]);
+  });
+
   it('says what is to be looked at in a photo also where it went into a card or into the rows of a list', async () => {
     const start = "bowl, mug = cg.photos(['bowl.png', 'mug.png'])\nbowl.doubt = 'its rim may be cut off'\n", noteOf = async (code: string): Promise<string> => (await run(start + code)).finished?.note ?? 'nothing';
     const put = "card = cg.layered('card.psd').set({'Photo': bowl})\n";
