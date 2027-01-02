@@ -2,10 +2,10 @@
 
 Between 29 November and 3 December 2026 each change to the removal engine and the catalogue tools came with a file of raw results, and some came with a script that was used once. Those files are no longer in the tree. This page keeps what each one showed.
 
-To read one, take it from the last commit that had it:
+To read one, take it from git history:
 
 ```sh
-git show 3460a750a6:scripts/engine-eval/g1fast-receipt.json
+git show e141a99214:scripts/engine-eval/g1fast-receipt.json
 ```
 
 Reports with their own page keep their findings there: the reports in [`scripts/catalogue/proof/`](../catalogue/proof/) and [`identity-receipts/`](identity-receipts/), and [physics-v2.md](physics-v2.md).
@@ -64,7 +64,7 @@ Three full comparisons never finished: `g2harden-nightly-timeout` and `p35compex
 | `identity-receipts/neutral-overlay-grounding` | The search for see-through gray marks ran on 10 of 24 pictures and settled none of them. It left the 94 cases alone. |
 | `identity-receipts/ask-scene-pick-overflow` | With more things in a scene than Ask can list, it asks again instead of guessing. |
 | `identity-receipts/ask-lifestyle-v-worker` | 52 of 52 cases gave a draft, with nothing painted outside at full size. |
-| `identity-receipts/perspective-full-view`, `perspective-straighten-development`, `perspective-straighten-compound-development` | Straightening took the worst measured lean in one large photo from 4.06° to 0.18°. It can keep the full view or crop, and can be joined with other edits in one wish. |
+| `perspective-straighten-development`, `perspective-straighten-compound-development`, `identity-receipts/perspective-full-view` | Straightening took the worst measured lean in one large photo from 4.06° to 0.18°. It can keep the full view or crop, and can be joined with other edits in one wish. |
 | `oqcompound-receipt` | Two wishes with several parts both gave drafts. One kept some tilt and a sliver of hallway. |
 | `recolor-route-receipt` | Recoloring landed as an improvement, not as solved: 93% of the metal parts kept their color against a goal of 98%. |
 | `logo-speck-dev-receipt`, `logo-reland-dev-receipt` | The place for a logo was measured in 78 of 80 tries. Nothing was painted outside it. |
