@@ -97,6 +97,7 @@ export function AskReferencePill({ state, name, previewUrl, width, height, unuse
 
   const ready = state === 'ready';
   // The unused line below already says the image stayed here. A route to the engine is news about the next Send and stays.
+  const showsUnused = ready && unused && route !== 'ask' && route !== 'ask-unsaid';
   const routeLine = ready && !(unused && route === 'device') ? askReferenceRouteLine(route) : null;
   const showSize = ready && routeLine === null && width > 0 && height > 0;
   const showUses = ready && onUse !== undefined;
@@ -132,7 +133,7 @@ export function AskReferencePill({ state, name, previewUrl, width, height, unuse
         {ASK_REFERENCE_DROP_COPY.uses[option].label}</button>)}
     </div> : null}
     {/* The line slides open (rows 0fr to 1fr) so the field below moves once instead of jumping. */}
-    {ready && unused ? <div data-ask-reference-unused-row="true" className="grid min-w-0 transition-[grid-template-rows] duration-[var(--mo-swap)] ease-[var(--ease-out)] motion-reduce:transition-none"
+    {showsUnused ? <div data-ask-reference-unused-row="true" className="grid min-w-0 transition-[grid-template-rows] duration-[var(--mo-swap)] ease-[var(--ease-out)] motion-reduce:transition-none"
       style={{ gridTemplateRows: unusedOpen ? '1fr' : '0fr' }}>
       <div className="min-h-0 overflow-hidden">
         <p data-ask-reference-unused="true" role="status" className="mo-reveal min-w-0 px-3 [--mo-rise:0px] pt-1 text-[12px] leading-4 text-secondary">{ASK_REFERENCE_ATTACHMENT_COPY.unused}</p>

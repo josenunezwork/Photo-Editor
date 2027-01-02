@@ -3028,11 +3028,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const submitRoute = generalImageOpen || engineSendPending ? sendRoute : sendRoute ?? 'device';
   // The attached image's own line, from the same route. It is silent where the words' route is not the image's: an empty
   // box, the engine's open panel (a live run's queue takes words only), Ask on a project (the image is the open photo's),
-  // and a removal, which the engine's review opens for with the image once this device declines it.
-  const attachedImageRoute = !draftHasWords || generalImageOpen || projectScopeId ? null
+  // and a removal, which the engine's review opens for with the image once this device declines it. Words for the new Ask
+  // have one answer for both lines, the door's.
+  const goesToNewAsk = newAskDoor.isOn && draftHasWords && sendWayFor(draft.text) === 'new-ask';
+  const attachedImageRoute = goesToNewAsk ? newAskDoor.image() : !draftHasWords || generalImageOpen || projectScopeId ? null
     : sendRoute === 'device' && generalImageTasksAvailable && engineRequestIsRemoval(draft.text) ? null : sendRoute;
   const keepsDraftFirst = draftWaits && draftHasWords && onePicture.makes(draft.text) && engineSendFor(draft.text, false, true) === 'usual';
-  const goesToNewAsk = newAskDoor.isOn && draftHasWords && sendWayFor(draft.text) === 'new-ask', routeLine = goesToNewAsk ? newAskDoor.line(draft.text) : askRouteLine({
+  const routeLine = goesToNewAsk ? newAskDoor.line(draft.text) : askRouteLine({
     onePicture: keepsDraftFirst ? 'keeps-draft' : onePicture.route(draft.text, draftHasWords && sendRoute === 'engine' && !generalImageOpen, enginePicture),
     hasWords: draftHasWords,
     route: sendRoute,
