@@ -35,7 +35,7 @@ MOST_NAMED = 12
 hidden = {}
 """{file: (the photo it is of, where it lies now or None)} of what cg.each keeps from the person, for a later step stopped at that photo."""
 _open = OrderedDict()
-_covers, _lost, _unread = {}, {}, {}
+_covers, _lost, _unread, _file_notes = {}, {}, {}, {}
 """Where the thing lies in a picture that was made here, by its file: so who hands it on as an array need not have it cut out again. What seems to be left out of a cut-out. And why a given file cannot be read."""
 
 
@@ -81,16 +81,60 @@ def _of_row(name):
     return property(lambda self: self._known()[name])
 
 
+def _for_set(why, many):
+    """A stayed-out edge sentence in the plural where it holds for a whole set of more than one photo."""
+    if many < 2 or not why:
+        return why
+    return (why.replace('Its edge is that of the mask', 'Their edges are those of the masks')
+               .replace('the networks that draw it', 'the networks that draw them')
+               .replace('its edge is that of the mask', 'their edges are those of the masks'))
+
+
+class _SetEdge:
+    """Shared by the photos of one set so all edges come from one hand, and a stayed-out note is printed once."""
+
+    def __init__(self, many=1, drawn=False, stayed=None, told=()):
+        self.many, self.drawn, self.stayed, self.told = many, drawn, stayed, set(told)
+
+
+def remember_notes(path, notes, told=()):
+    if not path or not os.path.isfile(path):
+        return
+    key = _print_of(path)
+    clean = tuple(dict.fromkeys(note for note in notes if note))
+    if clean:
+        _file_notes[key] = clean, set(told)
+    else:
+        _file_notes.pop(key, None)
+
+
+def notes_of_file(path):
+    if not _file_notes or not path or not os.path.isfile(path):
+        return (), set()
+    notes, told = _file_notes.get(_print_of(path), ((), ()))
+    return tuple(notes), set(told)
+
+
 class Photo:
     """One photo of a set. Its picture is opened when it is asked for; what is known of its thing is found for the whole set at once, at the first question."""
 
-    def __init__(self, name, path, doubt='', nth=None):
+    def __init__(self, name, path, doubt='', nth=None, edge_notes=(), edge_told=()):
         """`nth`: of photos that are called alike, which of them it is."""
-        self.name, self.doubt, self._nth, self._among, self._edge_told = name, doubt, nth, [self], set()
+        self.name, self.doubt, self._nth, self._among = name, doubt, nth, [self]
+        self._hand = _SetEdge(1, told=edge_told)
+        self._edge_notes = tuple(dict.fromkeys(note for note in edge_notes if note))
         self._lies(path)
 
     def _lies(self, path):
         self._path, self._cover, self._row, self._fine = path, _covers.get(path), None, None
+
+    @property
+    def _edge_told(self):
+        return self._hand.told
+
+    @_edge_told.setter
+    def _edge_told(self, value):
+        self._hand.told = value
 
     def __repr__(self):
         return f'<photo {self.name}>'
@@ -109,7 +153,7 @@ class Photo:
 
     @img.setter
     def img(self, new):
-        self._among = [self]
+        self._among, self._hand, self._edge_notes = [self], _SetEdge(1), ()
         self._lies(laid_down(new))
         if self.img[..., 3].min() < 255:
             # Somebody cut it out anew, or says that the cut-out is right.
@@ -150,8 +194,21 @@ class Photo:
             return Edge(self.mask())
         if self._fine is None:
             mask, row = self.mask(), self._row
-            edge = finer(self.img, mask, is_settled=row['isSettled'], waits=True, said=' '.join(row['rim']))
+            if self.img[..., 3].min() < 255:
+                edge = Edge(mask)
+            elif self._hand.stayed is not None:
+                edge = Edge(mask, False, self._hand.stayed, True)
+            else:
+                edge = finer(self.img, mask, is_settled=row['isSettled'], waits=True, said=' '.join(row['rim']))
+                if edge.is_drawn:
+                    self._hand.drawn = True
+                elif edge.is_passing and edge.why and not self._hand.drawn:
+                    why = _for_set(edge.why, self._hand.many)
+                    self._hand.stayed = why
+                    edge = Edge(edge.mask, False, why, True)
             self._fine = zlib.compress(np.rint(edge.mask * 255).astype(np.uint8), 1), edge.is_drawn, edge.why, edge.is_passing
+            if edge.is_passing and edge.why and edge.why not in self._edge_notes:
+                self._edge_notes = (*self._edge_notes, edge.why)
             if edge.is_drawn:
                 for one in set(row['rim']).difference(edge.still):
                     row['doubt'] = ' '.join(row['doubt'].replace(one, '').split())
@@ -172,6 +229,8 @@ class Photo:
         if edge.is_passing and edge.why:
             self._edge_told.add(edge.why)
         made = said_if_soft(cut_along(self.img, edge, True, '', False, False, tell_edge=tell_edge))
+        if edge.is_passing and edge.why:
+            made._edge_notes = (edge.why,)
         doubt = self._row and (self._row['why'] or self._row['doubt'])
         if doubt:
             made.ok, made.sure, made.why = False, False, ' '.join(filter(None, [f'{doubt.rstrip(".")}.', made.why]))
@@ -224,9 +283,64 @@ class Account:
         return {'tool': self.tool, 'line': self.line, 'check': 'look', 'why': f'{first}{listed(said)}.', 'at': None, 'numbers': {}, 'certain': bool(self.faults)} if said else {}
 
 
+def _notes_of(one):
+    if isinstance(one, Photo):
+        notes = list(one._edge_notes)
+        if one._fine and one._fine[3] and one._fine[2] and one._fine[2] not in notes:
+            notes.append(one._fine[2])
+        return notes
+    own = getattr(one, 'edge_notes', None)
+    return list(own if own is not None else getattr(one, '_edge_notes', ()))
+
+
 def edge_notes(photos):
     """What the edge networks said once for a set where they stayed out, not once per photo."""
-    return list(dict.fromkeys(one._fine[2] for one in photos if one._fine and one._fine[3] and one._fine[2]))
+    return list(dict.fromkeys(note for one in photos for note in _notes_of(one) if note))
+
+
+def carry_edge_notes(photo, sources):
+    """Keep stayed-out edge notes and what was already printed from earlier steps on a derived Photo."""
+    notes = list(dict.fromkeys((*photo._edge_notes, *edge_notes(sources))))
+    told = set(photo._edge_told)
+    for one in sources:
+        told.update(getattr(one, '_edge_told', ()))
+    photo._edge_notes = tuple(notes)
+    photo._edge_told.update(told)
+    remember_notes(photo._path, notes, photo._edge_told)
+    return photo
+
+
+def tell_edge_notes(prefix, photos, extra=(), told=()):
+    """Collect stayed-out edge notes once, print any not yet printed, and mark them told."""
+    some = list(photos)
+    notes = list(dict.fromkeys((*edge_notes(some), *(note for note in extra if note))))
+    already = set(told)
+    for one in some:
+        already.update(getattr(one, '_edge_told', ()))
+    for note in notes:
+        if note not in already:
+            print(f'{prefix}: {note}')
+            already.add(note)
+    for one in some:
+        if hasattr(one, '_edge_told'):
+            one._edge_told.update(notes)
+    return notes, already
+
+
+def set_hand(photos):
+    """Give a set of photos one shared edge hand so all are made by one hand and told once."""
+    some = [one for one in photos if isinstance(one, Photo)]
+    if not some:
+        return None
+    drawn = any(one._fine and one._fine[1] for one in some)
+    stayed = None if drawn else next((one._fine[2] for one in some if one._fine and one._fine[3] and one._fine[2]), None)
+    if stayed is not None:
+        stayed = _for_set(stayed, len(some))
+    told = set().union(*(one._edge_told for one in some))
+    hand = _SetEdge(len(some), drawn=drawn, stayed=stayed, told=told)
+    for one in some:
+        one._hand = hand
+    return hand
 
 
 def once_each(*whys):
@@ -396,14 +510,20 @@ def photo_of(one, name=None, n=1):
     if isinstance(one, Photo) and name in (None, one.name):
         return one
     if isinstance(one, str):
-        return Photo(name or one, path_of(one))
+        path = path_of(one)
+        notes, told = notes_of_file(path)
+        return Photo(name or one, path, edge_notes=notes, edge_told=told)
+    notes, told = _notes_of(one), set(getattr(one, '_edge_told', ()))
     # A variant lies in a file, too, and need not be opened for its name.
     if hasattr(one, '_path'):
-        return Photo(name or one.name, one._path, getattr(one, 'doubt', ''))
+        saved, saved_told = notes_of_file(one._path)
+        return Photo(name or one.name, one._path, getattr(one, 'doubt', ''), edge_notes=(*notes, *saved), edge_told=told | saved_told)
     img = in_it(one)
     if img is None:
         raise WrongCall(f'a set is made of photos, names or pictures, and this is a {type(one).__name__}.')
-    return Photo(name or getattr(one, 'name', None) or f'picture {n}', laid_down(img))
+    path = laid_down(img)
+    saved, saved_told = notes_of_file(path)
+    return Photo(name or getattr(one, 'name', None) or f'picture {n}', path, edge_notes=(*notes, *saved), edge_told=told | saved_told)
 
 
 def unread(photos):
@@ -442,11 +562,11 @@ def set_of(some):
         none = Several()
         none.left = left
         keep_account('photos', none, [])
-    told = set()
-    for one in made:
-        if len(one._among) == 1:
-            one._among = made
-            one._edge_told = told
+    fresh = [one for one in made if len(one._among) == 1]
+    for one in fresh:
+        one._among = made
+    if fresh:
+        set_hand(fresh)
     return made
 
 

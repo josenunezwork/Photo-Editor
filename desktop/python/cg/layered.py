@@ -14,7 +14,7 @@ from .layout import in_it
 from .pictures import GIVEN, PHOTOS, Unreadable, finished_picture, names_here, picture, said_shape, save
 from .rounds import asked_in_rounds
 from .seeing import NothingFound
-from .sets import Named, Several, edge_notes, keep_account, look_at, marks_now, once_each, photo_of, standing, standing_free
+from .sets import Named, Several, edge_notes, keep_account, look_at, marks_now, notes_of_file, once_each, photo_of, remember_notes, set_hand, standing, standing_free, tell_edge_notes
 from .told import WrongCall, told
 
 ACROSS, MOST_FILE, IS_LAYERED = 1024, 480 * 1024 * 1024, re.compile(r'\.ps[db]$', re.I)
@@ -93,8 +93,9 @@ def _of_file(function):
 class Layered:
     """An existing layered file. What is done to it is done at once to a copy in memory; the file itself stays as it is."""
 
-    def __init__(self, name, data):
-        self.name, self._data, self._saved, self._unsure, self._edge_notes = name, data, (None, None), {}, []
+    def __init__(self, name, data, edge_notes=None, edge_told=()):
+        self.name, self._data, self._saved, self._unsure = name, data, (None, None), {}
+        self._edge_notes, self._edge_told = {layer: list(notes) for layer, notes in (edge_notes or {}).items()}, set(edge_told)
         if not data:
             raise Unreadable(name, 'is empty')
         try:
@@ -109,7 +110,8 @@ class Layered:
     def __deepcopy__(self, memo):
         # Its bytes are never changed, only exchanged.
         memo[id(self)] = made = object.__new__(Layered)
-        made.name, made._data, made._saved, made._unsure, made._edge_notes = self.name, self._data, self._saved, dict(self._unsure), list(self._edge_notes)
+        made.name, made._data, made._saved, made._unsure = self.name, self._data, self._saved, dict(self._unsure)
+        made._edge_notes, made._edge_told = {layer: list(notes) for layer, notes in self._edge_notes.items()}, set(self._edge_told)
         made._take({'width': self.width, 'height': self.height, 'layers': self._told, 'undrawn': self._undrawn})
         return made
 
@@ -152,7 +154,9 @@ class Layered:
         photos = {name: photo_of(one, name if isinstance(in_it(one), (np.ndarray, Image.Image)) and not hasattr(one, 'name') else None) for name, one in given.items()}
         whole = [name for name, one in photos.items() if self.find(name).kind == 'picture' and one.img[..., 3].min() == 255]
         free = self._standing_free(whole) if whole else ()
-        look_at([photos[name] for name in free if photos[name]._cover is None])
+        free_photos = [photos[name] for name in free]
+        set_hand(free_photos)
+        look_at([one for one in free_photos if one._cover is None])
         made = {}
         for name, one in photos.items():
             made[name], doubt = one.img, once_each(one.doubt, marks_now().get(one.label))
@@ -163,12 +167,11 @@ class Layered:
                 except NothingFound as error:
                     raise WrongCall(f'the photo for “{name}” has no thing that can stand there free: {str(error).rstrip(".")}. Give what cg.cutout made of it.') from None
             self._unsure[name] = f'{one.name}: {doubt}' if doubt else ''
+            self._edge_notes[name] = edge_notes([one])
             if doubt:
                 print(f'{self.name}: look at “{name}”: {_said(doubt)}')
-        for note in edge_notes(photos.values()):
-            if note not in self._edge_notes:
-                self._edge_notes.append(note)
-                print(f'{self.name}: {note}')
+        _, told = tell_edge_notes(self.name, photos.values(), told=self._edge_told)
+        self._edge_told.update(told)
         return made
 
     def _change(self, value, moves, pictures):
@@ -186,6 +189,11 @@ class Layered:
     def doubt(self):
         """What is to be looked at in the photos that were put into it and are still seen."""
         return once_each(*(why for name, why in self._unsure.items() if not any(one.name == name and one.hidden for one in self.layers)))
+
+    @property
+    def edge_notes(self):
+        """What the edge networks said for photos that were put into it and are still seen."""
+        return list(dict.fromkeys(note for name, notes in self._edge_notes.items() if not any(one.name == name and one.hidden for one in self.layers) for note in notes))
 
     def _not_drawn(self):
         """For the person as well. The old picture would show the old words, so nobody gets that."""
@@ -250,8 +258,10 @@ class Layered:
             raise WrongCall(f'a plain name that ends in {ending}, such as "result{ending}", not {name!r}.')
         lay_file(name, self._data)
         self._saved = name, self._data
-        if self._undrawn or self.doubt or self._edge_notes or any(name in one.made for one in standing()):
-            keep_account('layered', Several([Named(name, '')]), [f'look at {name}: {self.doubt}'] if self.doubt else [], [*([] if not self._undrawn else [self._not_drawn()]), *self._edge_notes])
+        notes = self.edge_notes
+        if self._undrawn or self.doubt or notes or any(name in one.made for one in standing()):
+            keep_account('layered', Several([Named(name, '')]), [f'look at {name}: {self.doubt}'] if self.doubt else [], [*([] if not self._undrawn else [self._not_drawn()]), *notes])
+        remember_notes(name, notes, self._edge_told)
         return name
 
     def files(self):
@@ -282,8 +292,9 @@ def layered(name):
     path = next((path for path in (name, os.path.join(GIVEN, name)) if os.path.isfile(path)), None)
     if not path:
         raise WrongCall(f'there is no file {name!r}. Files here: {", ".join(names_here()) or "none"}.')
+    saved_notes, saved_told = notes_of_file(path)
     with open(path, 'rb') as file:
-        return Layered(os.path.basename(name), file.read())
+        return Layered(os.path.basename(name), file.read(), {None: list(saved_notes)} if saved_notes else None, saved_told)
 
 
 def bytes_of(page):

@@ -14,7 +14,7 @@ from PIL import Image
 from . import link, selfcheck
 from .pictures import picture
 from .seeing import NothingFound
-from .sets import Named, Photo, Several, edge_notes, hidden, keep_account, laid_down, listed, mark_of, marks_now, once_each, set_of
+from .sets import Named, Photo, Several, carry_edge_notes, edge_notes, hidden, keep_account, laid_down, listed, mark_of, marks_now, once_each, remember_notes, set_hand, set_of, tell_edge_notes
 from .told import WrongCall, told
 
 ALIKE, ALIKE_BY_CHECK = 3, 8
@@ -219,9 +219,11 @@ def _results(one, made, since):
                 raise WrongCall(f'the work gave {result!r}, and that file was there before: nothing was saved for this photo in this step')
             out.append(result)
         elif isinstance(result, Photo) and result.name == name:
+            if result is not one:
+                carry_edge_notes(result, [one])
             out.append(result)
         elif isinstance(seen, (np.ndarray, Image.Image)):
-            out.append(Photo(name, laid_down(picture(seen, 'what the work gives')), nth=one._nth))
+            out.append(carry_edge_notes(Photo(name, laid_down(picture(seen, 'what the work gives')), nth=one._nth), [one, result]))
         else:
             raise WrongCall(f'the work must give the finished picture of its photo, or the name of a file that it saved, or a list of them, not {result!r}. End it with: return picture.')
     if not out:
@@ -240,6 +242,7 @@ def each(photos, work):
     if not callable(work):
         raise WrongCall(f'work must be a function of one photo, as def work(one): return one.cut, not {work!r}.')
     some, desk = set_of(photos), link.desk
+    set_hand(some)
     turns, texts, done, gave, clashes, wrote, writers = Turns(len(some)), Texts(), {}, {}, {}, {}, Counter()
     for n in turns:
         one, left = some[n], _seconds_left()
@@ -314,7 +317,17 @@ def each(photos, work):
         print(f'cg.each: {said} For all of them open it with "a", or write it once behind cg.each.')
     there, given = _files(), {one for one in made if isinstance(one, str)}
     own = {path for n in done for path in wrote[n] if path in there and (path in given or not _is_scratch(path))}
-    texts.notes = edge_notes(some)
+    notes, told = tell_edge_notes('cg.each', [*(some[n] for n in sorted(done)), *(one for one in made if isinstance(one, Photo))])
+    for n in sorted(done):
+        results, _ = done[n]
+        own_notes = edge_notes([some[n], *(one for one in results if isinstance(one, Photo))])
+        for result in results:
+            if isinstance(result, Photo):
+                result._edge_told.update(told)
+                remember_notes(result._path, result._edge_notes, result._edge_told)
+            elif isinstance(result, str) and own_notes:
+                remember_notes(result, own_notes, told)
+    texts.notes = notes
     keep_account('each', account, [f'look at {name}: {why}' for name, why in looks.items()], texts, faults=faults, marks=looks, of=of, gave=made,
                  files={path: there[path] if _is_of_one(path) or writers[path] == 1 else None for path in own})
     return made

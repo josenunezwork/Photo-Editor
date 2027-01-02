@@ -184,21 +184,42 @@ say(cut=[first.is_drawn, first.why, int(first[..., 3].max())], same=[int(one[0].
     expect([cut, same, drawn.mock.calls]).toEqual([[true, lit, 250], [250, 0], [[true]]]);
   });
 
-  it('says once per set when the edge networks stay out, not once per photo', async () => {
-    const busy = 'Its edge is that of the mask and may be finer another time: the networks that draw it stayed out, for another large model is in memory on this Mac.';
-    drawn.mockImplementation(() => busy);
+  it('keeps one hand for a set when room is lacking, says so once in the plural, and carries it across further steps', async () => {
+    const busyOne = 'Its edge is that of the mask and may be finer another time: the networks that draw it stayed out, for another large model is in memory on this Mac.';
+    const busySet = 'Their edges are those of the masks and may be finer another time: the networks that draw them stayed out, for another large model is in memory on this Mac.';
+    // Room opens right after photo 1 stays out: photos 2 and 3 must still keep the mask edge (one hand).
+    drawn.mockClear().mockImplementation(() => (drawn.mock.calls.length === 1 ? busyOne : true));
     try {
       const { finished, printed, why } = await desk.run(`
 pair = {f'{name} edge': np.ascontiguousarray(seven[name][:, 5:]) for name in ('product-mug', 'product-bowl', 'product-vase')}
 look = cg.same(pair, **how)
+step2 = cg.each(look, lambda one: one.img[:120, :120])
+lit = cg.same(step2, light=True)
 say(doubts=[one.doubt for one in look])
-cg.finish(look, 'One look.')`);
+cg.finish(lit, 'One look.')`);
       expect(why).toBeNull();
       const lines = printed.trim().split('\n'), { doubts } = JSON.parse(lines.at(-1)!) as { doubts: string[] };
       expect(doubts).toEqual(['', '', '']);
-      expect(lines.filter((line) => line.includes(busy))).toHaveLength(1);
-      expect(finished?.note.split(busy)).toHaveLength(2);
+      expect(drawn.mock.calls).toHaveLength(1);
+      expect(lines.filter((line) => line.includes(busySet))).toHaveLength(1);
+      expect(finished?.note.split(busySet)).toHaveLength(2);
+      expect(finished?.note).not.toContain(busyOne);
       expect(finished?.note).not.toMatch(/product-(?:mug|bowl|vase) edge/u);
+
+      // cg.each with one.thing() prints the plural note once (without the shared-text hint) and reaches cg.finish once.
+      drawn.mockClear().mockImplementation(() => (drawn.mock.calls.length === 1 ? busyOne : true));
+      const eachRun = await desk.run(`
+pair2 = {f'{name} each': np.ascontiguousarray(seven[name][:, 6:]) for name in ('product-mug', 'product-bowl', 'product-vase')}
+cut = cg.each(pair2, lambda one: one.thing()[0])
+say(max_alpha=[int(one.img[..., 3].max()) for one in cut])
+cg.finish(cut, 'Cut each.')`);
+      expect(eachRun.why).toBeNull();
+      const eachLines = eachRun.printed.trim().split('\n'), { max_alpha: maxAlpha } = JSON.parse(eachLines.at(-1)!) as { max_alpha: number[] };
+      expect(maxAlpha).toEqual([255, 255, 255]);
+      expect(drawn.mock.calls).toHaveLength(1);
+      expect(eachLines.filter((line) => line.includes(busySet))).toHaveLength(1);
+      expect(eachRun.printed).not.toContain('open it with "a"');
+      expect(eachRun.finished?.note.split(busySet)).toHaveLength(2);
     } finally { drawn.mockImplementation(() => false); }
   });
 
