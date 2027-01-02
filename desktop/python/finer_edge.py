@@ -468,5 +468,57 @@ def main(program, folder):
         _tell(sys.stdout.buffer, {'is': 'made', 'same': bool(is_same)}, [one.astype(np.uint8).tobytes() for one in blocks])
 
 
+def serve(program, folder):
+    """Many photos on standard input, keeping Python and the Core ML helper warm across a run until EOF or rest."""
+    alone = os.open(os.path.join(folder, 'in-use'), os.O_RDWR | os.O_CREAT, 0o600)
+    networks = None
+    try:
+        while True:
+            line = sys.stdin.buffer.readline()
+            if not line:
+                break
+            said, blocks = json.loads(line), []
+            for size in said.get('bytes') or []:
+                block = sys.stdin.buffer.read(size)
+                if len(block) != size:
+                    raise RuntimeError('A message broke off.')
+                blocks.append(block)
+            if said.get('is') == 'rest':
+                if networks is not None:
+                    networks.close()
+                    networks = None
+                _tell(sys.stdout.buffer, {'is': 'rested'})
+                continue
+            photo, mask = blocks
+            size, keep = (said['height'], said['width']), bool(said.get('keep'))
+            fcntl.flock(alone, fcntl.LOCK_EX)
+            try:
+                if networks is None:
+                    networks = Networks(program, folder)
+
+                def outline(picture):
+                    seen = networks.ask('outline', picture)
+                    if not keep:
+                        networks.rest()
+                    return seen
+                made = finer(np.frombuffer(photo, np.uint8).reshape(*size, 3), np.frombuffer(mask, np.uint8).reshape(size), outline, lambda picture: networks.ask('strands', picture), said['own'], said['settled'])
+                if not keep:
+                    networks.rest()
+            finally:
+                fcntl.flock(alone, fcntl.LOCK_UN)
+            if made is None:
+                _tell(sys.stdout.buffer, {'is': 'other'})
+            else:
+                *out_blocks, is_same = made
+                _tell(sys.stdout.buffer, {'is': 'made', 'same': bool(is_same)}, [one.astype(np.uint8).tobytes() for one in out_blocks])
+    finally:
+        if networks is not None:
+            networks.close()
+        os.close(alone)
+
+
 if __name__ == '__main__':
-    main(*sys.argv[1:])
+    if len(sys.argv) == 4 and sys.argv[3] == '--keep':
+        serve(sys.argv[1], sys.argv[2])
+    else:
+        main(*sys.argv[1:])

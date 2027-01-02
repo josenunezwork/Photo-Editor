@@ -13,7 +13,7 @@ import { checkRim } from '@/lib/automation/cutTool/rimCheck';
 import { shrunk, viewOf } from '@/lib/automation/cutTool/small';
 
 import { inTurn, type LargeModel } from '../largeModels';
-import { lacksRoom, NEEDS, thisMac, type Drawn, type EdgeHost } from './edgeHost';
+import { endEdgeWorker, lacksRoom, NEEDS, restEdgeWorker, thisMac, type Drawn, type EdgeHost } from './edgeHost';
 import { isEdgeOffered } from './edgeOffer';
 
 export interface FinerEdge {
@@ -71,8 +71,8 @@ export function stillSaid(words: string, photo: Pixels, made: Uint8Array): reado
   return saidOfLine(words, checkRim(copy, cover, hairRim(cover, copy)));
 }
 
-/** They come and go with each photo, so there is never anything to put to rest; and `drawIn` hears of the Stop by itself. */
-const NETWORKS: LargeModel = { rest: () => Promise.resolve(), end: () => undefined };
+/** Kept warm across consecutive photos of a run; rests immediately when another large model needs memory or on Stop. */
+const NETWORKS: LargeModel = { rest: restEdgeWorker, end: endEdgeWorker };
 /** `mask`: 0 to 255 for each pixel of `photo`; it says what the thing is. `isOwn`, `isSettled`: see `Undrawn`. Without `patience` it waits for no room. It rejects only where `signal` says so. */
 export async function finerEdge(photo: Pixels, mask: Uint8Array, signal: AbortSignal, { host = thisMac, isOwn = false, isSettled = false, patience }: { readonly host?: EdgeHost; readonly isOwn?: boolean; readonly isSettled?: boolean; readonly patience?: Patience } = {}): Promise<FinerEdge> {
   const asItWas = (why: keyof typeof WHY): FinerEdge => ({ mask, by: 'mask', why: WHY[why], isPassing: why === 'harmed' || why === 'busy' || why === 'full' || why === 'failed', isSame: false }), missing = host.lacks();
