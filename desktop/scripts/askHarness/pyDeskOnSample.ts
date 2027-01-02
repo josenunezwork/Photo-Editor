@@ -41,19 +41,20 @@ export async function runOnSample({ check = false, cuts, env, keep }: { readonly
       const start = async (): Promise<void> => { const kernel = await startKernel(join(at, 'starts'), python.env); await kernel.close(); };
       const firstStartMs = await timed(start), startMs: number[] = [];
       for (let turn = 0; turn < 5; turn += 1) startMs.push(await timed(start));
-
-      const way = await openPyDesk({ folder: join(at, 'way'), tools: atOnce, ...python }), empty: number[] = [];
-      for (let turn = 0; turn < 21; turn += 1) empty.push(await timed(() => way.run('pass')));
+      bench = { firstStartMs, startMs: middle(startMs) };
+    }
+    const way = await openPyDesk({ folder: join(at, 'way'), tools: atOnce, ...python }), empty: number[] = [];
+    try {
+      for (let turn = 0; turn < (check ? 1 : 21); turn += 1) empty.push(await timed(() => way.run('pass')));
       const large = await way.run(`import time
 times = []
-for turn in range(3):
+for turn in range(${check ? 1 : 3}):
     img = np.random.default_rng().integers(0, 256, (3000, 4000, 4), np.uint8)
-    for again in range(2):
+    for again in range(${check ? 1 : 2}):
         began = time.perf_counter(); cg.cutout(img); times.append(round((time.perf_counter() - began) * 1000, 1))
 print(times)`);
-      await way.close();
-      bench = { firstStartMs, startMs: middle(startMs), emptyCellMs: middle(empty), twelveMegapixelsMs: large.why ?? (JSON.parse(large.printed.trim().split('\n').at(-1)!) as number[]) };
-    }
+      bench = { ...bench, emptyCellMs: middle(empty), twelveMegapixelsMs: large.why ?? (JSON.parse(large.printed.trim().split('\n').at(-1)!) as number[]) };
+    } finally { await way.close(); }
     const sample = await openPyDesk({ folder: join(at, 'sample'), photos: [SAMPLE], tools: trialTools(cuts ?? join(at, 'sample/store/cuts')), ...python });
     try {
       const cut = await sample.run('img = cg.open("sample-product-mug.jpg")\ncut = cg.cutout(img)\nmask = cut.mask\ncg.show(img, over=cut)\nprint([cut.shape == img.shape and mask.shape == img.shape[:2], mask.dtype.name, float(mask.min()), float(mask.max()), round(float(mask.mean()), 3), cut.box, cut.sure, cut.why])');

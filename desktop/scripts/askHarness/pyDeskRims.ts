@@ -35,7 +35,7 @@ def old_ground(img, laid, mask, new, thing):
     color = (laid[band] - (1 - cover) * np.array(new) / 255) / cover
     return round(float(np.clip(((own[band] - color) * (own - old)[band]).sum(1) / apart[band], 0, 1).mean() * 100), 1)
 
-def measured(name, timed=True):
+def measured(name, sizes=(2, 12)):
     img = cg.open(name)
     cut = cg.cutout(img)
     mask, spot = cut.mask, cg.edges.around(cut.mask)
@@ -51,9 +51,9 @@ def measured(name, timed=True):
     said['mask_is_kept'] = bool((cut[..., 3] == np.rint(mask * 255)).all())
     soft = cut.soft
     said['after_soft'] = None if soft is None else old_ground(part(img), part(cg.lay(soft, ground)), part(soft.mask), new, part(mask))
-    if timed:
+    if sizes:
         said['seconds'] = {}
-        for megapixels in (2, 12):
+        for megapixels in sizes:
             by = (megapixels * 1e6 / mask.size) ** .5
             large, cover = (cv2.resize(one, None, fx=by, fy=by, interpolation=cv2.INTER_CUBIC) for one in (img, np.rint(mask * 255).astype(np.uint8)))
             cover = cover / np.float32(255); large[..., 3] = 255
@@ -74,6 +74,7 @@ export interface RimResult {
   readonly after_soft: number | null;
   readonly inside: boolean;
   readonly mask_is_kept: boolean;
+  readonly seconds?: Readonly<Record<string, readonly number[]>>;
 }
 
 export async function runRims({ check = false, cuts }: { readonly check?: boolean; readonly cuts?: string } = {}): Promise<readonly RimResult[]> {
@@ -83,7 +84,8 @@ export async function runRims({ check = false, cuts }: { readonly check?: boolea
     await desk.run(MEASURE);
     const out: RimResult[] = [];
     for (const name of PHOTOS) {
-      const { printed, why } = await desk.run(`print('\\n' + json.dumps(measured(${JSON.stringify(name)}, timed=${check ? 'False' : 'True'})))`);
+      const sizes = !check || name === PHOTOS.at(-1) ? '(2, 12)' : '()';
+      const { printed, why } = await desk.run(`print('\\n' + json.dumps(measured(${JSON.stringify(name)}, sizes=${sizes})))`);
       out.push(why === null ? JSON.parse(printed.trim().split('\n').at(-1)!) as RimResult : { photo: name, why } as RimResult);
     }
     return out;

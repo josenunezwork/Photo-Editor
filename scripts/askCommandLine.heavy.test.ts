@@ -44,7 +44,7 @@ it.runIf(canTestBox())('look and line run in the real box, keep their record, go
     writeFileSync(join(here, 'photos/mug.jpg'), drawn([40, 70, 170])); writeFileSync(join(here, 'photos/jar.jpg'), drawn([170, 60, 40]));
     const photos = prints(join(here, 'photos'));
 
-    // Independent CLI sub-scenarios write to disjoint folders and run side by side without loading a large model.
+    // Scenarios that use the cut-out model run sequentially beside the non-model checks, so only one graphics model runs at a time.
     await Promise.all([
       (async () => {
         const look = await ask(['look', '--in', 'photos/mug.jpg', '--out-dir', 'views']);
@@ -58,6 +58,18 @@ it.runIf(canTestBox())('look and line run in the real box, keep their record, go
         expect(light(made)).toBeGreaterThan(light(join(here, 'photos/mug.jpg')) + 5);
         // The same command goes on: nothing is made twice.
         expect([(await ask(line)).status, prints(join(here, 'out/mug')).filter((one) => !one.startsWith('run.json'))]).toEqual([0, before]);
+
+        // A line that is a function of the photo cuts each photo by itself, is kept under a name on a word, and runs again as a recipe.
+        const cream = ['line', "(photo, knobs) => photo.find('the thing', own.box).background(knobs.ground)", '--set', 'ground=#efe9df', '--in', 'photos', '--out', 'out/cream'];
+        expect((await ask(cream)).status).toBe(0);
+        mkdirSync(join(here, 'shop'));
+        expect((await ask(['keep', 'out/cream/recipes/proposed.recipe.json', '--as', 'cream', '--project', 'shop'])).status).toBe(0);
+        const kept = ['run', 'cream', '--in', 'photos', '--out', 'out/kept', '--project', 'shop'];
+        expect((await ask(kept)).status).toBe(0);
+        const pictures = (folder: string): string[] => prints(join(here, folder)).filter((one) => /^.*\.jpg /u.test(one)), firstRun = pictures('out/kept');
+        // The recipe gives the pictures of its line, and the same command makes nothing twice.
+        expect([firstRun.length, firstRun]).toEqual([2, pictures('out/cream')]);
+        expect([(await ask(kept)).status, pictures('out/kept')]).toEqual([0, firstRun]);
       })(),
       (async () => {
         // Several photos at once, as rows for a program: every line of it is JSON, and the sentences go beside.
@@ -72,19 +84,6 @@ it.runIf(canTestBox())('look and line run in the real box, keep their record, go
         // A wish that cannot run ends with 1 and makes nothing. No way to Claude is in reach of it here: no command, no key, and nobody at a terminal.
         const wish = await ask(['--in', 'photos/mug.jpg', '--out', 'out/wish', '--say', 'brighter', '--with', 'plan'], { PATH: '/usr/bin:/bin', ANTHROPIC_API_KEY: '' });
         expect([wish.status, existsSync(join(here, 'out/wish')) ? readdirSync(join(here, 'out/wish')).filter((name) => /\.jpg$/u.test(name)) : []]).toEqual([1, []]);
-      })(),
-      (async () => {
-        // A line that is a function of the photo cuts each photo by itself, is kept under a name on a word, and runs again as a recipe.
-        const cream = ['line', "(photo, knobs) => photo.find('the thing', own.box).background(knobs.ground)", '--set', 'ground=#efe9df', '--in', 'photos', '--out', 'out/cream'];
-        expect((await ask(cream)).status).toBe(0);
-        mkdirSync(join(here, 'shop'));
-        expect((await ask(['keep', 'out/cream/recipes/proposed.recipe.json', '--as', 'cream', '--project', 'shop'])).status).toBe(0);
-        const kept = ['run', 'cream', '--in', 'photos', '--out', 'out/kept', '--project', 'shop'];
-        expect((await ask(kept)).status).toBe(0);
-        const pictures = (folder: string): string[] => prints(join(here, folder)).filter((one) => /^.*\.jpg /u.test(one)), firstRun = pictures('out/kept');
-        // The recipe gives the pictures of its line, and the same command makes nothing twice.
-        expect([firstRun.length, firstRun]).toEqual([2, pictures('out/cream')]);
-        expect([(await ask(kept)).status, pictures('out/kept')]).toEqual([0, firstRun]);
       })(),
     ]);
     expect(prints(join(here, 'photos'))).toEqual(photos);

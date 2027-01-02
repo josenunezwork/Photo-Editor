@@ -25,7 +25,7 @@ afterAll(async () => { await restModels(); });
 
 it.runIf(canTestDesk(lacksDesk() ?? (hasModel ? null : 'The cut-out model is not on this Mac.')) && canTestBox())('brings the seven samples to one look, and makes a card for each row that can be made', async () => {
   expect(SETS.filter((file) => !existsSync(file))).toEqual([]);
-  const { cards, look } = await runOneLook({ check: true });
+  const { cards, look } = await runOneLook();
   expect([look.photos.length, look.left]).toEqual([7, []]);
   const EDGE = /^drawn$|(?:^| )Its edge is that of the mask and may be finer another time: the networks that draw it stayed out, for (?:another large model is in memory on this Mac|this Mac has too little free memory now)\.(?: |$)/u;
   for (const { edge, fills, foot, ground } of look.photos) {

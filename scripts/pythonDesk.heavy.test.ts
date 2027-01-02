@@ -27,8 +27,8 @@ afterAll(async () => { await restModels(); if (sharedCuts) rmSync(sharedCuts, { 
 
 it.runIf(canCut)('cuts out a sample photo for a cell, and works it out once', async () => {
   expect(DESK.filter((file) => !existsSync(file))).toEqual([]);
-  const { again, cut } = await runOnSample({ check: true, cuts: sharedCuts });
-  expect([cut.why, again.why]).toEqual([null, null]);
+  const { again, cut, twelveMegapixelsMs } = await runOnSample({ check: true, cuts: sharedCuts });
+  expect([cut.why, again.why, Array.isArray(twelveMegapixelsMs)]).toEqual([null, null, true]);
   expect(cut.calls).toMatchObject([{ tool: 'cutout', isKept: false }, { tool: 'edge', isKept: false }]);
   const STAYED_OUT = 'cg\\.cutout: Its edge is that of the mask and may be finer another time: the networks that draw it stayed out, for (?:another large model is in memory on this Mac|this Mac has too little free memory now)\\.\\n';
   // As large as the photo, float, from 0 to 1, and the mug is about a quarter of it. Before it stand at most the smaller-model notice and then the stayed-out edge notice, in that order.
@@ -43,6 +43,7 @@ it.runIf(canCut)('cuts out a sample photo for a cell, and works it out once', as
 it.runIf(canCut)('takes the old ground out of the rim of sample photos on any new ground, and leaves the rest as it is', async () => {
   const rims = await runRims({ check: true, cuts: sharedCuts });
   expect(rims.map(({ photo, soft, why }) => [photo, soft, why])).toEqual([['sample-product-backpack.jpg', false, undefined], ['sample-product-mug.jpg', false, undefined], ['sample-photo-dog.jpg', true, undefined]]);
+  expect(Object.keys(rims.at(-1)?.seconds ?? {})).toEqual(['2', '12']);
   for (const { after, after_soft: finer, before, drawn: isDrawn, inside, mask_is_kept: isKept, soft } of rims) {
     expect(before).toHaveLength(3);
     // On black, on white and on a loud color.

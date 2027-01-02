@@ -223,12 +223,12 @@ def repeated(img, cover):
             if is_own and strong[y, x] < STANDS_OUT * usual:
                 min_y, max_y = max(0, y - 2 * n), min(high - n, y + 2 * n)
                 min_x, max_x = max(0, x - 2 * n), min(wide - n, x + 2 * n)
+                vals = []
                 for sy, sx in ((y - int(by[0]), x - int(by[1])), (y + 2 * int(by[0]), x + 2 * int(by[1]))):
                     if min_y <= sy <= max_y and min_x <= sx <= max_x:
                         ly, lx = sy - t, sx - l
-                        val = float(like[ly, lx]) if 0 <= ly < like.shape[0] and 0 <= lx < like.shape[1] else _corr(y, x, sy, sx)
-                        if val > third:
-                            third = val
+                        vals.append(float(like[ly, lx]) if 0 <= ly < like.shape[0] and 0 <= lx < like.shape[1] else _corr(y, x, sy, sx))
+                third = max(vals, default=0.0)
             much = min(float(like[at]), third) if is_own and strong[y, x] < STANDS_OUT * usual else float(like[at])
             few = min(marks[y, x], marks[y + by[0], x + by[1]])
             out.append((much, *by, y, x, np.arctanh(np.clip(much, 0, 0.9999)) * np.sqrt(max(few - 3, 0))))
