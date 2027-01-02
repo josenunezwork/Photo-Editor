@@ -388,7 +388,7 @@ describe('the box of the panel with the new Ask on', () => {
   afterEach(() => { useProgramBoxWindow.setState({ on: false, open: false, isAlive: false, asked: false, wish: '', wantsEarlier: false }); });
   const say = (composer: HTMLElement, words: string) => { fireEvent.change(composer, { target: { value: words } }); fireEvent.keyDown(composer, { key: 'Enter' }); };
   /** The host, once it knows that an account is there. */
-  const renderWithAccount = async (beside?: ReactNode) => { const host = await renderAskHost(undefined, beside); await waitFor(() => expect(effects.writersAsked).toBeGreaterThan(0), { timeout: 10_000 }); fireEvent.focus(window); await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); }); return host; };
+  const renderWithAccount = async (beside?: ReactNode, custom?: ReturnType<typeof sessionFor>) => { const host = await renderAskHost(custom, beside); await waitFor(() => expect(effects.writersAsked).toBeGreaterThan(0), { timeout: 10_000 }); fireEvent.focus(window); await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); }); return host; };
   const paidEngine = () => { effects.connection = { phase: 'connected', worker: status, needsReconnect: false }; generalImageSessionSetup.set(setup(true)); };
   const sendCard = () => document.querySelector('[data-general-image-send-card="true"]');
   const box = () => (screen.getByRole('textbox') as HTMLTextAreaElement).value, line = () => document.querySelector('[data-ask-route-line]')?.textContent;
@@ -431,15 +431,22 @@ describe('the box of the panel with the new Ask on', () => {
     const { composer } = await renderWithAccount(), named = `${SHORT} Look First`;
     let look!: () => void;
     road.wait = new Promise((done) => { look = done; });
-    // Not looked at yet: the press only opens the bar.
-    say(composer, wish);
-    await waitFor(() => expect(bar()).toMatchObject({ open: true, wish, begun: null }));
-    expect(road.sent).toEqual([]);
-    act(() => { useProgramBoxWindow.setState({ open: false }); });
-    look();
+    // Not looked at yet: the words stay, nothing goes, and no other window opens. Once it is said, the press is asked for again.
     fireEvent.change(composer, { target: { value: wish } });
-    await waitFor(() => expect(line()).toBe(named));
-    expect(road.sent).toEqual([]);
+    await waitFor(() => expect(road.looks).toBeGreaterThan(0));
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await waitFor(() => expect(line()).toBe('Looking at what you have. Nothing is sent yet.'));
+    expect([box(), bar().open, road.sent]).toEqual([wish, false, []]);
+    const held = setInterval(() => { fireEvent.keyDown(composer, { key: 'Enter', repeat: true }); }, 33);
+    look();
+    await waitFor(() => expect(line()).toBe(`${SHORT} Return sends it now. Look First`));
+    // A quick second tap, and the key held down for longer than the line needs to be read.
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 700)); });
+    clearInterval(held);
+    expect([box(), bar().open, road.sent]).toEqual([wish, false, []]);
+    fireEvent.change(composer, { target: { value: `${wish} now` } });
+    fireEvent.change(composer, { target: { value: wish } });
     // Another picture of the photo by now than the one that was named.
     act(() => { const { document: open, setDocument } = useEditorStore.getState(); setDocument({ ...open!, revision: open!.revision + 1 }); fireEvent.keyDown(composer, { key: 'Enter' }); });
     await waitFor(() => expect(bar()).toMatchObject({ open: true, begun: null }));
@@ -452,6 +459,29 @@ describe('the box of the panel with the new Ask on', () => {
     await waitFor(() => expect(box()).toBe(''));
     expect(road.sent).toEqual([{ words: wish, files: null, pictures: true }]);
     expect(bar()).toMatchObject({ open: true, isAlive: true, begun: { words: wish } });
+  });
+
+  it('sends nothing by a press that was held back while the photo was read, if what is sent was not said before it', async () => {
+    const idle = creativeAssignmentViewFixtureV1({ brief: null }), heard = new Set<() => void>();
+    let now: typeof idle = { ...idle, sourceStatus: 'changed', actions: { ...idle.actions, submit: { enabled: false, reason: 'stale-source' }, steer: { enabled: false, reason: 'stale-source' } } }, look!: () => void;
+    const custom = sessionFor(idle);
+    Object.assign(custom.session.client, { getView: () => now, subscribe: (listener: () => void) => { heard.add(listener); return () => heard.delete(listener); } });
+    const admitted = () => { act(() => { now = { ...idle, viewRevision: idle.viewRevision + 1 }; for (const listener of heard) listener(); }); };
+    const { composer } = await renderWithAccount(undefined, custom);
+    road.wait = new Promise((done) => { look = done; });
+    fireEvent.change(composer, { target: { value: wish } });
+    await waitFor(() => expect(road.looks).toBeGreaterThan(0));
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    look();
+    await waitFor(() => expect(line()).toContain(SHORT));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 700)); });
+    expect(road.sent).toEqual([]);
+    admitted();
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 700)); });
+    expect([box(), bar().open, road.sent]).toEqual([wish, false, []]);
+    expect(line()).toContain('Return sends it now.');
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await waitFor(() => expect(road.sent).toHaveLength(1));
   });
 
   it('sends an image that was added in the box along with the open photo, and gives it back with the words', async () => {

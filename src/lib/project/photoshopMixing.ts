@@ -1,6 +1,6 @@
 /**
- * Photoshop mixes layers in the picture's own values, this editor's everyday modes mix them in linear light. The Legacy
- * family mixes as Photoshop does, so an imported layer takes its Legacy mode where the two would look different: a soft
+ * Photoshop mixes layers in the picture's own values, this editor's everyday modes mix them in linear light. The Classic
+ * family mixes as Photoshop does, so an imported layer takes its Classic mode where the two would look different: a soft
  * shadow in Normal would come out far too light. A solid, opaque layer keeps its everyday mode, which looks the same.
  */
 import type { BlendMode as PsdBlendMode } from 'ag-psd';

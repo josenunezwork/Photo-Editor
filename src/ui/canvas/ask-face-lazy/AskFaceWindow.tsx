@@ -21,16 +21,17 @@ const ProgramBoxWindow = lazy(async () => ({ default: (await import('@/ui/canvas
 export function AskFaceWindow() {
   const open = useProgramBoxWindow(state => state.open), wish = useProgramBoxWindow(state => state.wish), isPartlyHere = useProgramBoxWindow(state => state.isPartlyHere), files = useProgramBoxWindow(state => state.files), added = useProgramBoxWindow(state => state.added?.file ?? null), page = useProjectPage(files !== null && open), [layer, setLayer] = useState<HTMLElement | null>(null);
   const older = useProgramBoxWindow(state => state.older), /** Never in the place of work that is there. */ isNew = useProgramBoxWindow(state => state.isNew && !state.isAlive);
-  const isStage = open && !older && page === null;
-  useOneAsk(isStage);
-  useQuietStage(isStage);
+  const openId = useEditorStore(state => state.document?.id ?? null), isResting = useProgramBoxWindow(state => !state.open && state.isQuiet && state.restsOn !== null && state.restsOn === openId);
+  const isStage = open && !older && page === null, isStillThere = isStage || isResting;
+  useOneAsk(isStillThere);
+  useQuietStage(isStillThere);
   if (older) return <Suspense fallback={null}><ProgramBoxWindow /></Suspense>;
   const at = page ? layer : document.getElementById('canvas-workspace');
   // Above the page's own head, which stays in sight while the page is scrolled.
   const place = page ? createPortal(<div className="pointer-events-none absolute inset-0 z-30 [&>*]:pointer-events-auto" ref={setLayer} />, page) : null;
-  const byHand = isStage ? <ByHand at={at} /> : null;
+  const byHand = isStillThere ? <ByHand at={at} /> : null;
   if (open && isNew) return <>{place}{byHand}<FirstTime at={at} isOnPhoto={files === null} isPartlyHere={isPartlyHere} wish={wish} /></>;
-  return open ? <>{place}{byHand}<Opened added={added} at={at} files={files} isPartlyHere={isPartlyHere} key={[wish, ...files?.map(({ name }) => name) ?? [], ...(added ? [`${added.name} ${String(added.size)} ${String(added.lastModified)}`] : [])].join('\n')} wish={wish} /></> : null;
+  return open ? <>{place}{byHand}<Opened added={added} at={at} files={files} isPartlyHere={isPartlyHere} key={[wish, ...files?.map(({ name }) => name) ?? [], ...(added ? [`${added.name} ${String(added.size)} ${String(added.lastModified)}`] : [])].join('\n')} wish={wish} /></> : byHand;
 }
 
 /** Brings the panels and the tool's options back. Ask stays. */
@@ -59,5 +60,5 @@ const taken = (): void => useProgramBoxWindow.setState({ begun: null });
 function Opened({ added, at, files, isPartlyHere, wish }: { readonly isPartlyHere: boolean; readonly added: File | null; readonly at: HTMLElement | null; readonly files: readonly File[] | null; readonly wish: string }) {
   usePhotoSheetPreviewHold();
   const actions = useCanvasActions(), begun = useProgramBoxWindow(state => state.begun), road = useMemo(() => (actions ? askRoads.make(actions) : null), [actions]);
-  return road ? <AskFace added={added} at={at} begun={begun} onBegun={taken} firstFiles={files} firstWish={wish} isPartlyHere={isPartlyHere} onEarlier={giveToEarlierAsk} onUnsaid={giveBackUnsaid} onAlive={setAlive} onOlder={said => useProgramBoxWindow.setState({ older: true, wish: said })} onClose={(isKept) => { const documentId = useEditorStore.getState().document?.id; useProgramBoxWindow.setState({ open: false, kept: isKept && wish !== '' && documentId ? { wish, documentId } : null }); }} road={road} /> : null;
+  return road ? <AskFace added={added} at={at} begun={begun} onBegun={taken} firstFiles={files} firstWish={wish} isPartlyHere={isPartlyHere} onEarlier={giveToEarlierAsk} onUnsaid={giveBackUnsaid} onAlive={setAlive} onOlder={said => useProgramBoxWindow.setState({ older: true, wish: said })} onClose={(isKept) => { const documentId = useEditorStore.getState().document?.id; useProgramBoxWindow.setState({ open: false, restsOn: isKept && files === null ? documentId ?? null : null, kept: isKept && wish !== '' && documentId ? { wish, documentId } : null }); }} road={road} /> : null;
 }
