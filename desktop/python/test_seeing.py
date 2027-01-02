@@ -8,6 +8,7 @@ import numpy as np
 
 import cg
 from cg import link, selfcheck
+from test_apart import BEADS, GOLD, RADIUS, spotted
 from test_missing_parts import HANDLE, ground, mug, photo, without
 
 IMG = np.full((4, 6, 4), 255, np.uint8)
@@ -15,7 +16,7 @@ IMG = np.full((4, 6, 4), 255, np.uint8)
 
 class ByWords(unittest.TestCase):
     def answering(self, value, *masks):
-        desk, said = mock.Mock(), ({'ok': True, 'value': value}, [(one * 255).astype(np.uint8).tobytes() for one in masks])
+        desk, said = mock.Mock(steps=[]), ({'ok': True, 'value': value}, [(one * 255).astype(np.uint8).tobytes() for one in masks])
         # This Mac has no networks for a finer edge.
         desk.call.side_effect = lambda tool, *_: ({'ok': True, 'value': {'by': 'mask', 'why': '', 'isPassing': False}}, []) if tool == 'edge' else said
         return mock.patch.object(link, 'desk', desk)
@@ -46,6 +47,13 @@ class ByWords(unittest.TestCase):
             told = [one for call in tell.call_args_list for one in call.args[1] if one.check == 'parts']
             self.assertEqual((bool(told), any(one.is_certain for one in told), 'left out' in said.getvalue()), (bool(words), False, bool(words)))
             self.assertEqual('left out' in made.why, bool(words))
+
+    def test_loose_beads_that_the_cut_has_lost_are_told_but_not_beside_a_thing_that_was_named(self):
+        img = photo(spotted(ground(), BEADS, GOLD, RADIUS), mug())
+        for words, is_told in ((None, True), ('the mug', False)):
+            with self.answering({'sure': True, 'why': ''}, mug()), contextlib.redirect_stdout(io.StringIO()) as said:
+                made = cg.cutout(img, words)
+            self.assertEqual((made.ok, 'lies apart' in made.why, 'lies apart' in said.getvalue()), (not is_told, is_told, is_told))
 
     def test_a_mac_with_the_smaller_model_alone_hears_of_the_other_one_once_and_apart_from_the_doubt(self):
         lacks = 'Here is only the smaller one, and this command brings the other.'

@@ -189,7 +189,8 @@ def cut_out(img, words=None, box=None, mask=None):
                 raise WrongCall(f'the mask reaches to {edges.box_of(whole)}, out of the box {(x0, y0, x1, y1)}. For all of the mask leave the box out: cg.cutout(img, mask=mask). '
                                 f'For its part in the box alone: part = np.zeros_like(mask); part[{y0}:{y1}, {x0}:{x1}] = mask[{y0}:{y1}, {x0}:{x1}]; cg.cutout(img, mask=part).')
     else:
-        value, masks = _asked('cutout', img, {'words': _words(words), 'box': None if box is None else place(box, size)})
+        box = None if box is None else place(box, size)
+        value, masks = _asked('cutout', img, {'words': _words(words), 'box': box})
         _once(value.get('lacks'))
         if not masks:
             raise NothingFound(value['why'])
@@ -201,11 +202,12 @@ def cut_out(img, words=None, box=None, mask=None):
     if anew and (edge.is_drawn or edge.is_unseen):
         said, still = anew['seenAlike' if edge.is_same else 'redrawn'], [one for one in edge.still if one in why]
         sure, why = said['sure'] and not still, ' '.join([*still, said['why']]).strip()
-    return cut_along(img, edge, sure, why, mask is None, is_ours)
+    return cut_along(img, edge, sure, why, mask is None, is_ours, words is not None, box)
 
 
-def cut_along(img, edge, sure, why, is_found, is_ours):
-    """The cut-out of `img` with a mask that is through the last step, looked over by its own checks. `is_found`: this call found the thing. `is_ours`: no program drew the mask."""
+def cut_along(img, edge, sure, why, is_found, is_ours, is_named=True, box=None):
+    """The cut-out of `img` with a mask that is through the last step, looked over by its own checks. `is_found`: this call found the thing. `is_ours`: no program drew the mask. `is_named`: somebody said
+    what it is, and if not, `box` is where it was looked for."""
     size, whole = img.shape[:2], edge.mask
     spot = edges.around(whole)
     photo, part = img[spot].copy(), np.array(whole[spot])
@@ -221,8 +223,12 @@ def cut_along(img, edge, sure, why, is_found, is_ours):
         doubts = selfcheck.rim(img, whole, is_ours) + doubts
     if is_found:
         remember_mask(whole)
+        missing = [check.parts(img, whole)]
+        if not is_named:
+            # Beside a thing that was named anything else may lie.
+            missing.append(check.apart(img, whole, box))
         # One warning in fifteen is false, so it is something to look at and never a fault that is certain.
-        doubts = selfcheck.doubts_of('parts', check.parts(img, whole), False) + doubts
+        doubts = [doubt for one in missing for doubt in selfcheck.doubts_of('parts', one, False)] + doubts
     made._has_good_rim = not any(one.check == 'rim' for one in doubts)
     if made._has_good_rim:
         # Not before its rim was checked, or it would vouch for itself there.

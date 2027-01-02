@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { Lit } from '@/lib/automation/cutTool/cutOut';
 
-import { settledPieces, type Settled } from './pyDeskPieces';
+import { settledPieces, withLeftBehind, type Settled } from './pyDeskPieces';
 
 const WIDE = 480, HIGH = 360;
 type Inside = (x: number, y: number) => boolean;
@@ -24,7 +24,7 @@ function photo(...things: readonly (readonly [Inside, Color])[]): Pixels {
 }
 const cover = (inside: Inside, value = 255): Uint8Array => Uint8Array.from({ length: WIDE * HIGH }, (_, p) => (inside(p % WIDE, Math.floor(p / WIDE)) ? value : 0));
 /** How much of a place the settled cut has, 0 to 1. */
-const has = ({ cover: made }: Settled, x: number, y: number): number => made[y * WIDE + x]! / 255;
+const has = ({ cover: made }: Pick<Settled, 'cover'>, x: number, y: number): number => made[y * WIDE + x]! / 255;
 
 const BODY = box(140, 80, 340, 260), FOOT = box(150, 259, 200, 300), HANDLE = less(box(339, 120, 400, 220), box(339, 145, 375, 195)), BESIDE = box(341, 200, 430, 300);
 
@@ -135,4 +135,15 @@ it.each([
 it('says nothing of a tuft of the color of what it hangs on, unless the ground has spots of that color, and nothing of what both cuts have', () => {
   const tuft = any(BODY, box(339, 150, 378, 159), END), cut = any(BODY, box(339, 150, 372, 159), THREAD, END), loose = (drawn: Inside): number => settledPieces(photo([drawn, BLUE]), cover(cut), cover(BODY)).loose.length;
   expect([loose(tuft), loose(any(tuft, SPOTS)), settledPieces(photo([tuft, BLUE]), cover(cut), cover(cut)).loose.length]).toEqual([0, 1, 0]);
+});
+
+it('keeps a small part that a cut which takes over has nothing of and says where, leaves a large one out and says where, and is silent of a tuft', () => {
+  const tag = box(346, 150, 358, 162), second = box(380, 100, 450, 240), label = box(230, 160, 250, 180), places = (all: readonly Settled['loose'][number][]): readonly number[][] => all.map(({ bottom, left, right, top }) => [left, top, right, bottom].map((side) => Math.round(side / 5) * 5));
+  const after = (now: Inside, former: Inside, ...drawn: Parameters<typeof photo>): ReturnType<typeof withLeftBehind> => withLeftBehind(photo([BODY, BLUE], ...drawn), cover(now), cover(former));
+  const small = after(BODY, any(BODY, tag), [tag, RED]), tuft = after(BODY, any(BODY, tag), [tag, BLUE]), large = after(BODY, any(BODY, second), [second, RED]), elsewhere = after(label, BODY, [label, WHITE]);
+  expect([has(small, 352, 156), places(small.loose), small.beside]).toEqual([1, [[345, 150, 360, 160]], []]);
+  expect([has(tuft, 352, 156), tuft.loose, tuft.beside]).toEqual([1, [], []]);
+  expect([has(large, 415, 170), large.loose, places(large.beside)]).toEqual([0, [], [[380, 100, 450, 240]]]);
+  // What takes over is only the label on the thing.
+  expect(places(elsewhere.beside)).toEqual([[140, 80, 340, 260]]);
 });
