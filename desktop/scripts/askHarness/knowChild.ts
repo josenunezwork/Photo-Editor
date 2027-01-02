@@ -11,11 +11,11 @@ import { readSetPhoto, type FromChild, type ToChild } from './knowChildWire';
 import type { ModelMask } from './keptMasks';
 import { cutterIn, type OnChip } from './setCuts';
 
-const masksFolder = process.argv.at(-1)!, never = new AbortController().signal, tell = (said: FromChild): void => { process.send!(said); };
+const masksFolder = process.argv.at(-1)!, tell = (said: FromChild): void => { process.send!(said); };
 /** SAM and GPU cut-outs are held once, by the runner: every child asks it there. */
 const open = new Map<number, (value: unknown) => void>();
 const openChip = new Map<number, { readonly resolve: (mask: ModelMask) => void; readonly reject: (error: Error) => void }>();
-let calls = 0, chipCalls = 0;
+let calls = 0, chipCalls = 0, activeAbort: AbortController | null = null, turnChipFailed = false;
 const back = (what: SamCall) => (...given: readonly unknown[]): Promise<unknown> => new Promise((resolve) => { open.set(calls += 1, resolve); tell({ call: calls, what, given: given.slice(0, -1) }); });
 const chipBack: OnChip = (photo) => new Promise((resolve, reject) => {
   const chipCall = chipCalls += 1;
@@ -30,8 +30,9 @@ process.on('message', (said: ToChild) => {
     const waiting = openChip.get(said.chipAnswers);
     openChip.delete(said.chipAnswers);
     if (waiting) {
-      if (said.mask) waiting.resolve(said.mask);
-      else waiting.reject(new Error(said.error ?? 'The cut-out model on the chip did not answer.'));
+      if (said.aborted) { activeAbort?.abort(); waiting.reject(new Error('Aborted')); }
+      else if (said.mask) waiting.resolve(said.mask);
+      else { turnChipFailed = true; hasChipMode = false; waiting.reject(new Error(said.error ?? 'The cut-out model on the chip did not answer.')); }
     }
     return;
   }
@@ -42,20 +43,22 @@ process.on('message', (said: ToChild) => {
     hasChipMode = hasChip;
   }
   let by = 'the photo itself';
-  const ownCutter = cutter, photo = readSetPhoto(path);
+  const ownCutter = cutter, photo = readSetPhoto(path), turnAbort = new AbortController();
+  activeAbort = turnAbort;
+  turnChipFailed = false;
   let warmed = false;
   const hands: CutHands = {
-    cover: async (picture, key) => {
-      const mask = await ownCutter.cover(picture, key);
+    cover: async (picture, key, signal) => {
+      const mask = await ownCutter.cover(picture, key, signal);
       // Warm both finder crops while the GPU cut-out model is already resident so a doubtful photo never evicts SAM later.
-      if (hasChip && hasSam && !warmed && picture.width === photo.width && picture.height === photo.height) {
+      if (hasChip && !turnChipFailed && hasSam && !warmed && picture.width === photo.width && picture.height === photo.height) {
         warmed = true;
         const box = ask.how.box ?? boxOf(withoutBits(mask, photo.width).cover, photo.width, 128);
         if (box) {
           for (const area of partsAhead(box, photo)) {
             const part = cut(photo, area);
             const partKey = `${ask.print}-${printOf(new Uint8Array(part.data.buffer, part.data.byteOffset, part.data.byteLength))}`;
-            await ownCutter.cover(part, partKey);
+            await ownCutter.cover(part, partKey, signal);
           }
         }
       }
@@ -65,6 +68,9 @@ process.on('message', (said: ToChild) => {
     cut: async (how, signal) => { const one = await cutOut(how, signal); by = one.ok ? `${one.report.by} (${one.use})` : 'nobody'; return one; },
     ...(hasSam ? { sam: { byName: back('byName'), inBox: back('inBox') } as unknown as NonNullable<CutHands['sam']> } : {}),
   };
-  void knowCut(photo, ask, hands, never).then((kept) => { tell({ kept, by }); }, (error: unknown) => { tell({ why: String(error) }); });
+  void knowCut(photo, ask, hands, turnAbort.signal).then(
+    (kept) => { if (activeAbort === turnAbort) activeAbort = null; tell({ kept, by }); },
+    (error: unknown) => { if (activeAbort === turnAbort) activeAbort = null; tell({ why: String(error) }); },
+  );
 });
 tell({ open: true });
