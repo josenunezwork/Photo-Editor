@@ -274,8 +274,8 @@ def main():
         with pipe.lock:
             desk.is_open = False
         if is_stage and why is None:
-            left, jpeg = what_is_left(code, room.__dict__)
-            pipe.tell({'is': 'left', **left}, *([jpeg] if jpeg else []))
+            left, jpegs = what_is_left(code, room.__dict__, message.get('whole'))
+            pipe.tell({'is': 'left', **left}, *jpegs)
         pipe.tell({'is': 'done', 'cell': message['cell'], 'ok': why is None, 'ms': round(ms, 2), 'printed': printed.many, **({'why': why} if why else {}), 'steps': [said for cell, step in desk.steps if cell == desk.cell and (said := step.told())], 'opened': sorted(desk.opened), **desk.said})
 
 

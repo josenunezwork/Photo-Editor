@@ -86,6 +86,9 @@ export function standIn(over: Partial<Omit<Hands, 'joined'>> & { readonly joined
       openBox: () => { asked.boxes += 1; return Promise.resolve(box()); }, macTools: () => tools, deskTools: () => Promise.resolve(deskTools), today: () => '2026-12-31', savedWay: () => 'key', wayTrouble: () => null, paidBy: () => Promise.resolve('plan'),
       askerFor: () => { asked.askers += 1; return asker; },
       relayAsker: () => { asked.askers += 1; return asker; },
+      hasGoogleKey: () => false,
+      googleAsker: () => { asked.askers += 1; return asker; },
+      hasAgyCommand: () => false,
       openPage: () => undefined,
       ...more,
       joined: {

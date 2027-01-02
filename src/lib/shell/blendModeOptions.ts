@@ -37,7 +37,7 @@ const FAMILIES: ReadonlyArray<{ label: string; holds: (mode: BlendModeDefinition
   { label: 'Compare', holds: inGroups('inversion') },
   { label: 'Color', holds: inGroups('component', 'lch') },
   { label: 'Transparency', holds: ({ family, fIndex }) => family === 'default' && CUTS.has(fIndex) },
-  { label: 'Legacy', holds: ({ family }) => family === 'legacy', folded: true },
+  { label: 'Classic', holds: ({ family }) => family === 'legacy', folded: true },
 ];
 
 export function blendModeOptionGroupsForLayerType(layerType: LayerType | null): BlendModeOptionGroup[] {

@@ -59,7 +59,7 @@ export async function answerBySignIn({ paidBy, step = 'sonnet', to }: Pick<SentQ
   const isTop = step === 'opus', model = isTop ? nextOf({ id: 'claude', ...(paidBy ? { paidBy } : {}) })?.model : gearOf('claude').model;
   if (!model) throw new NoDeskAnswer(COPY.topOnPlan);
   try {
-    return { text: await send({ model, effort: effortFor(to) }, signal), usd: 0, by: isTop ? 'lead' : 'large' };
+    return { text: await send({ model, effort: effortFor(to) }, signal), usd: 0, by: isTop ? 'lead' : 'large', model };
   } catch (error) {
     signal.throwIfAborted();
     throw error instanceof NoDeskAnswer ? error : new NoDeskAnswer(signInTrouble(asWriterError(error), paidBy));
@@ -82,7 +82,7 @@ export async function answerByKey({ step, to }: Pick<SentQuestion, 'step' | 'to'
   if (step === 'opus') throw new NoDeskAnswer(COPY.topOnPlan);
   if (!isKeyModel(model)) throw new NoDeskAnswer(KEY_TROUBLE_COPY.failed);
   const said = await ask({ model, effort: effortFor(to) });
-  if ('text' in said) return { text: said.text, usd: said.usd, by: 'large' };
+  if ('text' in said) return { text: said.text, usd: said.usd, by: 'large', model };
   throw new NoDeskAnswer([KEY_TROUBLE_COPY[said.why], ...(said.usd > 0 ? [COPY.upTo(said.usd)] : [])].join(' '), said.usd, said.why === 'limit');
 }
 

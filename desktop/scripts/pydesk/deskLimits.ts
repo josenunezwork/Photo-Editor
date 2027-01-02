@@ -23,6 +23,8 @@ export const AGAIN = 3;
 export const START_MS = 60_000, BACK_MS = 30_000;
 /** How often the memory and the disk are read while a cell runs: a program can take a GB in less than a second. */
 export const LOOK_MS = 250;
+/** As long as a stage's picture is made for the person's screen: LARGE in desktop/python/stages.py. */
+export const SCREEN_EDGE = 1600;
 /** In MB of the disk. Below the first macOS itself has no room left to work, and what the person has open may be lost; only a program that took more than the second is stopped for it. */
 export const LEAST_ROOM = 2000, MOST_TAKEN = 1000;
 
@@ -58,7 +60,9 @@ export const MOST_FILES = 2000;
  * 24 megapixels with ten full layers (900 MB), and a list of a million products (60 MB).
  */
 export const MOST_HANDED = { picture: 400 * MB, layered: 1500 * MB, words: 100 * MB };
-/** Of a picture that is written anew: the limit of the app's own decoder. */
+/** In bytes of a layered file that a person gives: so much cg.layered takes (python/cg/layered.py). */
+export const MOST_GIVEN_LAYERED = 480 * MB;
+/** Of a picture that is written anew, and of a layered file that is given, whose finished picture is measured like one: the limit of the app's own decoder. */
 export const MOST_PIXELS = 64_000_000;
 /** In bytes of a given file that is read only to know it again. An empty file can say that it has 100 TB, and a day goes by while that is read. Two GB let through every photo, a layered file of 24 megapixels with twenty full layers, and a list of ten million products; of a larger one its size and the time of its last change have to do. */
 export const MOST_READ = 2048 * MB;

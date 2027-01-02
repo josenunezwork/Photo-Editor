@@ -32,6 +32,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
   const admitted = () => ports.isAdmitted ? ports.isAdmitted() : ports.read() !== null;
   const refused = <T extends keyof typeof SUBJECT_BACKGROUND_REFUSAL_COPY>(reason: T) => ({ code: 'refused' as const, reason, message: SUBJECT_BACKGROUND_REFUSAL_COPY[reason] });
   const recordMissingMaskFailure = (sourceTier: NonNullable<ReturnType<CreativePartnerSubjectBackgroundPorts['read']>>['sourceTier']) => {
+    if (cache.isWebCutoutRefused()) return;
     if (cache.getRefusalReason() === 'more-than-one-product') {
       failure = SUBJECT_BACKGROUND_REFUSAL_COPY['more-than-one-product'];
       return;
@@ -179,6 +180,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
         failure = SUBJECT_BACKGROUND_REFUSAL_COPY['stale-source']; return null;
       }
       if (!draft) {
+        if (cache.isWebCutoutRefused()) return null;
         // A see-through photo's own alpha is the product: it gives no background only when no pixel of it is solid.
         if (cache.isSourceAlphaCutout()) failure = SUBJECT_BACKGROUND_REFUSAL_COPY['faded-product'];
         else if (cache.getStatus() === 'ready' && !cache.replacementNeedsSubjectConfirmation()) failure = SUBJECT_BACKGROUND_REFUSAL_COPY['hard-to-tell'];
@@ -229,6 +231,9 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     replacementNeedsSubjectConfirmation: () => cache.replacementNeedsSubjectConfirmation(),
     isBackgroundFeatureless: () => cache.isBackgroundFeatureless(),
     isSourceAlphaCutout: () => cache.isSourceAlphaCutout(),
+    isWebCutoutRefused: () => cache.isWebCutoutRefused(),
+    clearWebCutoutRefused: () => cache.clearWebCutoutRefused(),
+    allowSimplerCutoutForNextTurn: () => cache.allowSimplerCutoutForNextTurn(),
     forKeep: (target: SubjectBackgroundTarget, signal: AbortSignal) => cache.forKeep(target, 'local', signal),
     clearFailure: () => { failure = null; },
     getFailure: () => failure,

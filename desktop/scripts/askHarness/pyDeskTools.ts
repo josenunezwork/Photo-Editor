@@ -42,7 +42,7 @@ function eachOf(all: Uint8Array, seen: readonly WordOutline[]): WordOutline[] {
 }
 
 /** `masks`: where the finder's own masks stay, by print. `byWords`: the finder by words, where this Mac has it (shellModels.ts). `open`: opens the closed box that words and layered files need. */
-export function deskTools(masks: string, byWords: FinderByWords | null = null, open = openBox): DeskTools {
+export function deskTools(masks: string, byWords: FinderByWords | null = null, open = openBox, edge = edgeTool()): DeskTools {
   const sam = byWords?.sam ?? null, cutter = deskCutter(masks, sam), letters = lettersInBox(open), boxes = deskBoxes(undefined, open), sets = setHands(masks, sam), rounds = inRounds();
   /** Never something else in the place of what was named: cg raises an error of its own kind for it. */
   const noFinder = (why: string): DeskAnswer => ({ value: { noFinder: `${why} ${INSTEAD}` }, masks: [], isPassing: true });
@@ -55,7 +55,7 @@ export function deskTools(masks: string, byWords: FinderByWords | null = null, o
   };
   return {
     name: [deskToolsName(), ...(sam ? ['SAM 3.1'] : [])].join(', '),
-    more: { ...moreTools(letters), ...PRINTING_TOOLS, ...wordTools(letters.run), ...setTools(sets, rounds), ...layeredTools(boxes, rounds), ...DRAWING_TOOLS, edge: rounds.of(edgeTool()) },
+    more: { ...moreTools(letters), ...PRINTING_TOOLS, ...wordTools(letters.run), ...setTools(sets, rounds), ...layeredTools(boxes, rounds), ...DRAWING_TOOLS, edge: rounds.of(edge) },
     close: () => { cutter.close(); letters.close(); rounds.close(); boxes.close(); sets.close(); byWords?.close(); },
     find: async (photo, { words }, signal) => {
       if (words !== null) {
@@ -99,3 +99,6 @@ export function deskTools(masks: string, byWords: FinderByWords | null = null, o
     },
   };
 }
+
+/** The same for a trial of the real thing, which must not wait for room in a set: with 0 left the networks stay out at once while another large model is in memory or free memory is short, and `isPassing` says so. */
+export const trialTools = (masks: string, byWords: FinderByWords | null = null): DeskTools => deskTools(masks, byWords, openBox, edgeTool(undefined, { left: 0 }));

@@ -78,6 +78,8 @@ export default defineConfig(withIsolatedSerialProjects({
     coverage: {
       provider: 'v8',
       reportsDirectory: './.artifacts/coverage',
+      // Otherwise one red test hides whether the thresholds below hold.
+      reportOnFailure: true,
       include: [
         'src/lib/**',
         'src/lib/hosted/**',
