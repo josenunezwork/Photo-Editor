@@ -64,7 +64,7 @@ class Layer:
 
 class Doc:
     def __init__(self, width, height):
-        self.width, self.height, self._layers, self._groups = width, height, [], []
+        self.width, self.height, self._layers, self._groups, self._leaf_count, self._group_count = width, height, [], [], 0, 0
 
     def __repr__(self):
         return f'<doc {self.width} x {self.height}, {len(self._layers)} layers>'
@@ -73,18 +73,52 @@ class Doc:
         return Layer(self, number, name)
 
     @_of_doc
-    def add(self, img, name, at=(0, 0), opacity=1, blend='normal'):
+    def add(self, img, name=None, at=(0, 0), opacity=1, blend='normal', width=None, height=None):
         """doc.add(img, "Mug", at=(x, y)) -> a layer on top of the others, its upper left corner at that place. opacity 0 to 1.
         blend: "normal", "multiply", "screen", "overlay", "soft light" and so on, as Photoshop names them.
-        What cg.text gave, as it gave it, becomes a text layer, and words on their plate a group of the two; any other picture a layer of pixels."""
-        given, img, name = img, picture(img), text_of(name, 'name')
+        What cg.text gave, as it gave it, becomes a text layer, and words on their plate a group of the two; a part from layered.take() keeps its live layers (and takes width or height to scale); any other picture is a layer of pixels."""
         if blend not in BLENDS:
             raise WrongCall(f'blend must be one of {", ".join(BLENDS)}, not {blend!r}.')
-        if len(self._layers) >= MOST_LAYERS:
+        (x, y), opacity = spot(at), number(opacity, 0, 1, 'opacity')
+        from .layered import Layered
+        if isinstance(img, Layered):
+            if width is not None and height is not None:
+                raise WrongCall('give width or height, not both: a taken part keeps its shape.')
+            scaled_w = scaled_h = None
+            if width is not None:
+                if isinstance(width, bool) or not isinstance(width, (int, float, np.integer, np.floating)) or not 1 <= round(float(width)) <= MOST_SIDE:
+                    raise WrongCall(f'width must be from 1 to {MOST_SIDE} pixels, not {width!r}.')
+                scaled_w = int(round(float(width)))
+                if img.width and round(img.height * scaled_w / img.width) > MOST_SIDE:
+                    raise WrongCall(f'at width {scaled_w}, the height would exceed {MOST_SIDE} pixels.')
+            if height is not None:
+                if isinstance(height, bool) or not isinstance(height, (int, float, np.integer, np.floating)) or not 1 <= round(float(height)) <= MOST_SIDE:
+                    raise WrongCall(f'height must be from 1 to {MOST_SIDE} pixels, not {height!r}.')
+                scaled_h = int(round(float(height)))
+                if img.height and round(img.width * scaled_h / img.height) > MOST_SIDE:
+                    raise WrongCall(f'at height {scaled_h}, the width would exceed {MOST_SIDE} pixels.')
+            rename = name is not None
+            top = [one for one in img.layers if one.group is None]
+            called = text_of(name, 'name') if rename else (top[0].name if len(top) == 1 else os.path.splitext(img.name)[0])
+            leaves = sum(1 for one in img.layers if one.kind != 'group')
+            groups = len(img.layers) - leaves + (1 if len(top) > 1 else 0)
+            if self._leaf_count + leaves > MOST_LAYERS or len(self._layers) >= MOST_LAYERS:
+                raise WrongCall(f'a file has at most {MOST_LAYERS} layers here.')
+            if self._group_count + groups > MOST_LAYERS:
+                raise WrongCall(f'a file has at most {MOST_LAYERS} groups here.')
+            self._leaf_count += leaves
+            self._group_count += groups
+            data = bytes(img._data)
+            self._layers.append(({'name': called, 'at': [x, y], 'opacity': opacity, 'blend': blend, 'part': {'bytes': len(data), 'width': scaled_w, 'height': scaled_h, 'rename': rename, 'undrawn': img._undrawn}}, None, data))
+            return self._layer(('layer', len(self._layers) - 1), called)
+        if width is not None or height is not None:
+            raise WrongCall('width and height are for a part from layered.take(); resize a picture with cv2.resize first.')
+        given, img, name = img, picture(img), text_of(name, 'name')
+        if self._leaf_count + 1 > MOST_LAYERS or len(self._layers) >= MOST_LAYERS:
             raise WrongCall(f'a file has at most {MOST_LAYERS} layers here.')
         if max(img.shape[:2]) > MOST_SIDE:
             raise WrongCall(f'img has a side of more than {MOST_SIDE} pixels.')
-        (x, y), opacity, said = spot(at), number(opacity, 0, 1, 'opacity'), None
+        said = None
         if isinstance(given, Words):
             is_as_set = given.print == _print(img)
             if is_as_set and given.parts and opacity == 1 and blend == 'normal':
@@ -98,8 +132,9 @@ class Doc:
                 raise WrongCall('img is empty: all of it is see-through.')
             img = img[rows[0]:rows[-1] + 1, columns[0]:columns[-1] + 1]
             x, y = x + int(columns[0]), y + int(rows[0])
+        self._leaf_count += 1
         # What is painted on the array later is not in the layer.
-        self._layers.append(({'name': name, 'at': [x, y], 'size': [img.shape[1], img.shape[0]], 'opacity': opacity, 'blend': blend, 'words': said}, np.array(img, copy=True, subok=False)))
+        self._layers.append(({'name': name, 'at': [x, y], 'size': [img.shape[1], img.shape[0]], 'opacity': opacity, 'blend': blend, 'words': said}, np.array(img, copy=True, subok=False), None))
         return self._layer(('layer', len(self._layers) - 1), name)
 
     @_of_doc
@@ -108,8 +143,9 @@ class Doc:
         layers: a list of what doc.add and doc.group gave back."""
         if not isinstance(layers, (list, tuple)) or not layers or not all(isinstance(one, Layer) and one.of is self for one in layers):
             raise WrongCall('layers must be a list of what doc.add and doc.group of this same doc gave back.')
-        if len(self._groups) >= MOST_LAYERS:
+        if self._group_count + 1 > MOST_LAYERS or len(self._groups) >= MOST_LAYERS:
             raise WrongCall(f'a file has at most {MOST_LAYERS} groups here.')
+        self._group_count += 1
         self._groups.append({'name': text_of(name, 'name'), 'of': [one.number for one in layers]})
         return self._layer(('group', len(self._groups) - 1), name)
 
@@ -122,11 +158,19 @@ class Doc:
         if not self._layers:
             raise WrongCall('there is no layer in it yet: doc.add(img, "Ground").')
         # All pixels go up as one picture, for a call has room for only a few.
-        whole = np.concatenate([img.reshape(-1, 4) for _, img in self._layers])
+        pixels = [img.reshape(-1, 4) for _, img, _ in self._layers if img is not None]
+        whole = np.concatenate(pixels) if pixels else np.zeros((1, 4), np.uint8)
         strip = np.pad(whole, ((0, -len(whole) % ACROSS), (0, 0))).reshape(-1, ACROSS, 4)
+        parts = [data for _, _, data in self._layers if data is not None]
+        strips = [strip]
+        if parts:
+            joined = b''.join(parts)
+            padded = np.zeros(-(-len(joined) // (ACROSS * 4)) * ACROSS * 4, np.uint8)
+            padded[:len(joined)] = np.frombuffer(joined, np.uint8)
+            strips.append(padded.reshape(-1, ACROSS, 4))
         many = len(self._layers)
         groups = [{'name': one['name'], 'of': [at + (many if kind == 'group' else 0) for kind, at in one['of']]} for one in self._groups]
-        value, (file,) = asked('doc', {'width': self.width, 'height': self.height, 'layers': [layer for layer, _ in self._layers], 'groups': groups}, [strip])
+        value, (file,) = asked('doc', {'width': self.width, 'height': self.height, 'layers': [layer for layer, _, _ in self._layers], 'groups': groups}, strips)
         with open(f'.part-{name}', 'wb') as out:
             out.write(file)
         os.replace(f'.part-{name}', name)

@@ -9,7 +9,7 @@ import { openBox } from './boxPort';
 
 export interface WordsAsked { readonly text: string; readonly size: number; readonly color: string; readonly font: string; readonly bold: boolean }
 /** `picture`: the ink alone, `left` and `top` where it lay when it was set. `text`: with the quotes and dashes that were set. */
-export interface DeskLetters { readonly set: (asked: WordsAsked, signal: AbortSignal) => Promise<{ readonly picture: Picture; readonly text: string }>; readonly close: () => void }
+export interface DeskLetters { readonly set: (asked: WordsAsked, signal: AbortSignal) => Promise<{ readonly picture: Picture; readonly text: string }>; readonly run?: RunInBox; readonly close: () => void }
 /** Runs one of our own programs in that box. `given`: pictures that it reads by their names. */
 export type RunInBox = (program: string, signal: AbortSignal, given?: Readonly<Record<string, ProgramBoxGiven>>) => Promise<ProgramBoxOutcome>;
 
