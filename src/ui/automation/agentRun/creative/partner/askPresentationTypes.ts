@@ -369,6 +369,8 @@ export type AskExperienceHostProps = AskExperienceProps & Readonly<{
    * draft is on the photo; `undoes`: an Undo of its own stands there, so no earlier row offers one.
    */
   handTurn?: Readonly<{ reply: ReactNode; strokes: boolean; undoes: boolean }> | null;
+  /** Browser-only refusal before sending or changing anything; absent in the Mac app. */
+  webRefusal?: Readonly<{ wish: string; sentence: string; eventId: number; reply: ReactNode }> | null;
   /** Where an on-device turn ran, for its row in the thread (`AskConversation`'s `turnRoute`); the host keeps it in memory only. */
   turnRoute?: Readonly<{ requestId: string; line: string }> | null;
   /** The draft the person just discarded, held in memory until the next request, a photo change or End Ask. */

@@ -14,6 +14,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Honest browser refusal in Ask (2027-01-01)
+- In the browser, Ask now refuses wishes that need a Mac-only model (clean cut-outs of opaque photos, finding things by name, or taking something away and filling it) or a multi-step road the browser does not have yet before anything is sent or changed, offering any no-model part as one button, **Copy Wish**, **Edit by Hand**, and **Get the Mac App** on Mac browsers (nothing changes in the Mac app).
+
 ### Layered files in `ask -- python` (2027-01-01)
 - `python` takes the layered files (.psd, .psb) that you give it, alone or in a folder. Your Claude sees the finished picture and a list of the layers before it writes, and two groups of one name can be told apart. Your file is never changed.
 

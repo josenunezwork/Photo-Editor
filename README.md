@@ -104,9 +104,10 @@ Your originals are never changed. [Every command](./docs/agents/ask-cli.md)
 | | Browser | Mac app | Command line |
 |---|---|---|---|
 | The full editor | Yes | Yes | |
-| Small wishes, done on your computer | Yes | Yes | |
-| Wishes of several steps, with your own Claude | | Yes, but without Python programs yet | Yes, on a Mac |
-| A folder in one look | On white | On white, or as you ask Claude | Any color and size |
+| Color, light, crop, size, and marked or cut-out edits | Yes | Yes | |
+| Clean cut-outs, finding things by name, and taking things away | Needs the Mac app (Ask says so first) | Yes | Yes, on a Mac |
+| Wishes of several steps, layouts, and lists | Not yet in the browser (Ask says so) | Yes, with your own Claude (without Python programs yet) | Yes, on a Mac |
+| A folder in one look | Color, light, and crop | Yes, or as you ask Claude | Any color and size |
 
 ## What leaves your computer
 
