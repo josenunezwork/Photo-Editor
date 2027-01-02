@@ -507,6 +507,21 @@ class PartsTest(unittest.TestCase):
         self.assertTrue(res_two.ok, res_two.why)
         self.assertTrue(res_two[2].ok, res_two[2].why)
 
+    def test_enclosed_background_slit_far_from_outer_rest_stays_in_the_rest(self):
+        p1 = _soft_rect(10, 10, 119, 170, blur=0.0)
+        p2 = _soft_rect(121, 10, 230, 170, blur=0.0)
+        p1[10:70, 119:121] = 1.0
+        p1[110:170, 119:121] = 1.0
+        img = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (RED, p1), (BLUE, p2)])
+        with mock.patch.object(link, 'desk', FakeDesk({'left': [p1], 'right': [p2]})):
+            res, _ = _quiet(lambda: cg.parts(img, ['left', 'right', 'the rest'], fill='none'))
+        slit = np.zeros((H, W), bool)
+        slit[70:110, 119:121] = True
+        self.assertTrue(res.ok, res.why)
+        self.assertEqual(int((res[0].img[slit, 3] > 0).sum()), 0)
+        self.assertEqual(int((res[1].img[slit, 3] > 0).sum()), 0)
+        self.assertEqual(int((res[2].img[slit, 3] > 0).sum()), int(slit.sum()))
+
     def test_back_part_behind_front_part_is_not_treated_as_swallowing(self):
         brown = np.array([130, 90, 60], np.float32)
         cream = np.array([236, 229, 216], np.float32)

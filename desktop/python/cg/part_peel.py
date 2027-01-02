@@ -266,8 +266,11 @@ def _assign_pixels_by_color(img, named, target_mask, candidate_dilate, rest_mask
     best_dist = np.full(ys.size, np.inf, np.float32)
     if rest_mask is not None and rest_mask.any():
         rest_loc = _local_rgb_on_query(img, rest_mask, target_mask)
-        if rest_loc is not None:
-            best_dist = np.abs(p_rgb - rest_loc).sum(axis=-1)
+        if rest_loc is None:
+            rest_sub = rest_mask[::4, ::4]
+            sample = img[::4, ::4, :3][rest_sub] if rest_sub.any() else img[rest_mask, :3]
+            rest_loc = np.broadcast_to(np.median(sample.astype(np.float32), axis=0), p_rgb.shape)
+        best_dist = np.abs(p_rgb - rest_loc).sum(axis=-1)
     best_idx = np.full(ys.size, -1, np.int32)
     for k, part in enumerate(named):
         hk = part['raw_mask'] >= 0.5
