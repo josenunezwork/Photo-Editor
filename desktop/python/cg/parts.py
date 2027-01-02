@@ -26,6 +26,8 @@ MAX_HOLE_REACH = 0.10
 """Beyond this distance from any seen pixel of the part (as a share of the photo's shorter side), leave that hole clear."""
 MIN_HOLE_PIXELS = 16
 """Ignore tiny rounding specks smaller than this when deciding what to fill."""
+FLAT_SPREAD = 12.0
+"""Max 90th-percentile RGB deviation from median across a part's seen interior to treat it as nearly one color."""
 GAP_BRIDGE = 6
 """Pixels across which an occluded component still counts as touching a part's seen pixels."""
 ENCLOSED_SHARE = 0.6
@@ -335,6 +337,23 @@ def _hidden_hole(seen, raw_mask, occluded, is_rest):
     return true_hole, true_hole | hull_hole
 
 
+def _flat_fill(img, seen, region):
+    """If `seen` is nearly one color (badge, bar, brush stroke), return an RGB fill for `region`; else None."""
+    if not seen.any():
+        return None
+    interior = cv2.erode(seen.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    sample = img[interior if int(interior.sum()) >= 32 else seen, :3].astype(np.float32)
+    median = np.median(sample, axis=0)
+    spread = float(np.percentile(np.abs(sample - median).max(axis=-1), 90))
+    if spread > FLAT_SPREAD:
+        return None
+    fill_rgb = np.broadcast_to(np.clip(np.rint(median), 0, 255).astype(np.uint8), img[..., :3].shape).copy()
+    if spread > 4.0 and region.any():
+        base = np.where(seen[..., None], img[..., :3], fill_rgb)
+        fill_rgb = cv2.inpaint(base, region.astype(np.uint8) * 255, 5, cv2.INPAINT_TELEA)
+    return fill_rgb
+
+
 def _clear_hole(img, hole):
     """Fill `hole` using cg.clear on a generous crop for large photos, or the full image for small ones."""
     high, wide = hole.shape
@@ -483,17 +502,57 @@ def parts(img, names, each=False, fill='small'):
 
     # 4. Fill behind front parts where honest, or leave clear with "hidden, not filled".
     short_side = min(height, width)
+    t_live = img[..., 3].astype(np.float32) / 255.0
     built = []
-    for idx, entry, alpha_u8, rgb_u8, t_before in peeled:
+    for idx, entry, alpha_u8, rgb_u8, _ in peeled:
         part_ok = bool(entry['sure'])
         whys = [entry['why']] if entry['why'] else []
         for warn in order_warnings.get(idx, ()):
             part_ok = False
             whys.append(warn)
-        occluded = (t_before == 0.0) & (img[..., 3] == 255)
+        t_cur = t_live.copy()
+        occluded = (t_cur == 0.0) & (img[..., 3] == 255)
+        any_front = (t_cur < 1.0) & (img[..., 3] == 255)
         seen = (alpha_u8 >= 128) if (alpha_u8 >= 128).any() else (alpha_u8 > 0)
-        true_hole, cut_hole = (np.zeros(size, bool), np.zeros(size, bool)) if idx in duplicate_parts else _hidden_hole(seen, entry['raw_mask'], occluded, entry['is_rest'])
         guessed = np.zeros(size, np.float32)
+        # For a part of nearly one color (badge, bar, brush stroke), fill whole behind front parts, soft rims included.
+        flat_seen = seen & ~any_front
+        flat_rgb = None if idx in duplicate_parts or fill == 'none' else _flat_fill(img, flat_seen, any_front)
+        if flat_rgb is not None:
+            _, flat_hole = _hidden_hole(flat_seen, entry['raw_mask'], any_front, entry['is_rest'])
+            if flat_hole.any():
+                hard_hole = flat_hole & occluded
+                soft_hole = flat_hole & ~occluded
+                if hard_hole.any():
+                    rgb_u8[hard_hole] = flat_rgb[hard_hole]
+                    alpha_u8[hard_hole] = 255
+                    guessed[hard_hole] = 1.0
+                if soft_hole.any():
+                    alpha_u8[soft_hole] = 255
+                    front_u8 = np.rint(np.clip(1.0 - t_cur, 0.0, 1.0) * 255.0).astype(np.uint8)
+                    handled = np.zeros(size, bool)
+                    for owner in built:
+                        solo = soft_hole & ~handled & (owner.img[..., 3] > 0) & (owner.img[..., 3] == front_u8)
+                        if not solo.any():
+                            continue
+                        f_col = (owner.img[solo, 3].astype(np.float32) / 255.0)[:, None]
+                        g_col = 1.0 - f_col
+                        c_flat = flat_rgb[solo].astype(np.float32)
+                        p_orig = img[solo, :3].astype(np.float32)
+                        f_new = np.clip(np.rint((p_orig - g_col * c_flat) / np.maximum(f_col, 1e-6)), 0.0, 255.0)
+                        c_new = np.where(np.abs(f_col * f_new + g_col * c_flat - p_orig) <= SOFT_TOLERANCE, c_flat,
+                                         np.clip(np.rint((p_orig - f_col * f_new) / np.maximum(g_col, 1e-6)), 0.0, 255.0))
+                        owner.img[solo, :3] = f_new.astype(np.uint8)
+                        rgb_u8[solo] = np.clip(np.rint(c_new), 0, 255).astype(np.uint8)
+                        guessed[solo] = 1.0
+                        handled |= solo
+                    rest_soft = soft_hole & ~handled
+                    if rest_soft.any():
+                        rgb_u8[rest_soft] = flat_rgb[rest_soft]
+                        guessed[rest_soft] = 1.0
+            true_hole, cut_hole = np.zeros(size, bool), np.zeros(size, bool)
+        else:
+            true_hole, cut_hole = (np.zeros(size, bool), np.zeros(size, bool)) if idx in duplicate_parts else _hidden_hole(seen, entry['raw_mask'], occluded, entry['is_rest'])
         if cut_hole.any():
             if fill == 'none':
                 whys.append('hidden, not filled.')
@@ -543,6 +602,7 @@ def parts(img, names, each=False, fill='small'):
         rgba = np.dstack([rgb_u8, alpha_u8])
         mask = alpha_u8.astype(np.float32) / np.float32(255)
         built.append(Part(entry['name'], rgba, mask, _place_of(mask), part_ok, ' '.join(whys).strip(), guessed))
+        t_live = np.where(alpha_u8 == 255, 0.0, t_live * (1.0 - alpha_u8.astype(np.float32) / 255.0))
 
     # 5. Measure reconstruction with all parts on and assemble overall .ok / .why.
     recon_ok, reasons = _measure_reconstruction(img, built)

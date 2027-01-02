@@ -185,11 +185,18 @@ class PartsTest(unittest.TestCase):
                 cg.parts(img, ['stones'])
 
     def test_small_hole_fills_large_hole_stays_clear_and_anyway_fills_it(self):
-        bg_rgba = np.full((H, W, 4), (*GREEN.astype(np.uint8), 255), np.uint8)
+        # Textured ground (not one flat color) so a large hidden hole cannot be honestly invented.
+        yy, xx = np.mgrid[:H, :W].astype(np.float32)
+        tex = np.dstack([
+            np.clip(80 + 0.4 * xx + 35 * np.sin(yy / 7.0), 0, 255),
+            np.clip(140 + 0.2 * yy + 35 * np.cos(xx / 9.0), 0, 255),
+            np.clip(90 + 30 * np.sin((xx + yy) / 11.0), 0, 255),
+        ]).astype(np.float32)
+        bg_rgba = np.dstack([tex.astype(np.uint8), np.full((H, W), 255, np.uint8)])
         small = _soft_disc(120, 90, 12, blur=0.0)
         large = _soft_disc(120, 90, 58, blur=0.0)
-        img_small = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (RED, small)])
-        img_large = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (RED, large)])
+        img_small = _compose_scene([(tex, np.ones((H, W), np.float32)), (RED, small)])
+        img_large = _compose_scene([(tex, np.ones((H, W), np.float32)), (RED, large)])
 
         desk_s = FakeDesk({'dot': [small]}, clear_ground=bg_rgba)
         with mock.patch.object(link, 'desk', desk_s):
@@ -214,6 +221,38 @@ class PartsTest(unittest.TestCase):
         self.assertGreater(desk_a.clear_calls, 0)
         self.assertTrue((res_a[1].guessed[large >= 0.5] > 0.5).all())
         self.assertEqual(int(res_a[1].img[90, 120, 3]), 255)
+
+    def test_flat_badge_with_word_fills_whole_including_soft_letter_rims(self):
+        # Drawn poster: flat navy badge on warm ground, with anti-aliased white word "SALE" on the badge.
+        navy = np.array([30, 52, 128], np.float32)
+        cream = np.array([236, 229, 216], np.float32)
+        white = np.array([248, 248, 244], np.float32)
+        badge = _soft_rect(40, 50, 200, 130, blur=0.8)
+        words_u8 = np.zeros((H, W), np.uint8)
+        cv2.putText(words_u8, 'SALE', (54, 106), cv2.FONT_HERSHEY_DUPLEX, 1.55, 255, 4, cv2.LINE_AA)
+        words = words_u8.astype(np.float32) / 255.0
+        img = _compose_scene([(cream, np.ones((H, W), np.float32)), (navy, badge), (white, words)])
+        # Finder returns the visible badge with the word area missing (as a real finder does on a poster).
+        badge_found = np.where(words >= 0.5, 0.0, badge)
+        desk = FakeDesk({'words': [words], 'badge': [badge_found]})
+        with mock.patch.object(link, 'desk', desk):
+            res, _ = _quiet(lambda: cg.parts(img, ['words', 'badge', 'the rest']))
+        self.assertTrue(res.ok, res.why)
+        badge_layer = res[1]
+        # Inside the badge (away from its outer soft edge), NO holes and NO letter outlines remain.
+        inner = np.zeros((H, W), bool)
+        inner[56:124, 46:194] = True
+        self.assertEqual(int(badge_layer.img[inner, 3].min()), 255)
+        max_outline = int(np.abs(badge_layer.img[inner, :3].astype(np.int16) - navy.astype(np.int16)).max())
+        self.assertLessEqual(max_outline, 2)
+        # Both hard letter cores and anti-aliased letter rims are marked as guessed on the badge.
+        soft_rim = (words > 0.05) & (words < 0.95) & inner
+        self.assertTrue(soft_rim.any())
+        self.assertTrue((badge_layer.guessed[words >= 0.5] > 0.5).all())
+        self.assertTrue((badge_layer.guessed[soft_rim] > 0.5).all())
+        # With all parts on, the poster reconstructs cleanly.
+        comp = parts_mod._composite(res, (H, W))
+        self.assertLessEqual(int(np.abs(comp[..., :3].astype(np.int16) - img[..., :3].astype(np.int16)).max()), 2)
 
     def test_depth_order_warns_when_reversed_and_is_silent_when_right(self):
         # Partial overlap: RED disc is actually in front of BLUE square.
