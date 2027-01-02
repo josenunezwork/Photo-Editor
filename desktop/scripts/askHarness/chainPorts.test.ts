@@ -19,7 +19,8 @@ it('starts the signed-in command in an empty folder of its own each time, withou
   const ask = askClaude({ asker: null, env: {}, desk: join(folder, 'desk'), effort: 'low', purse: new Purse(join(folder, 'none.jsonl'), { claude: 0, pictures: 0 }) });
   const once = async (): Promise<string[]> => (await ask({ for: 'test', model: 'small', page: '', words: 'where?', pictures: [] } as unknown as Parameters<typeof ask>[0], AbortSignal.timeout(2500))).text.split(' ');
   const [first, second] = [await once(), await once()];
-  expect([first.slice(1), second.slice(1), first[0] === second[0], existsSync(first[0]!)]).toEqual([['0', '1111'], ['0', '1111'], false, false]);
+  expect([first.slice(1), second.slice(1), first[0] === second[0]]).toEqual([['0', '1111'], ['0', '1111'], false]);
+  await vi.waitFor(() => { expect([first, second].map(([own]) => existsSync(own!))).toEqual([false, false]); });
 });
 
 it('a later question of the desk ends a piece where the first one ended, letter by letter, and keeps it for five minutes', async () => {
@@ -43,6 +44,29 @@ it.each([['2.1.346', [0, 1, 0, 0]], ['2.1.107', [0, 0, 0]], ['none', [0, 0, 0]]]
   const ask = askClaude({ asker: null, env: {}, desk: join(folder, 'desk'), effort: 'low', purse: new Purse(join(folder, 'none.jsonl'), { claude: 0, pictures: 0 }) }), page = 'You write. '.repeat(400);
   for (const words of ['The wish:\nblue', 'The wish:\nblue\nYou wrote this.', 'The wish:\nblue\nYou wrote that.']) expect((await ask({ for: 'desk', model: 'large', page, words, pictures: [] }, AbortSignal.timeout(20_000))).text).toBe('fine');
   expect(readFileSync(heard, 'utf8').trim().split('\n').map((line) => line.split('cache_control').length - 1)).toEqual(marks);
+});
+
+it('takes an answer when it is whole and does not wait for the command to end; Stop still ends the command, and its folder goes', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'ask-early-')), command = join(folder, 'claude'), halt = new AbortController(), isThere = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  onTestFinished(() => { halt.abort(); vi.unstubAllEnvs(); rmSync(folder, { recursive: true, force: true }); });
+  writeFileSync(command, `#!/bin/sh\ncat > /dev/null\nprintf '{"type":"result","res'\nsleep 0.1\nprintf 'ult":"%s"}\\n' "$$ $(pwd -P)"\nexec sleep 60\n`);
+  chmodSync(command, 0o755);
+  vi.stubEnv('PATH', `${folder}:${process.env.PATH ?? ''}`);
+  const ask = askClaude({ asker: null, env: {}, desk: join(folder, 'desk'), effort: 'low', purse: new Purse(join(folder, 'none.jsonl'), { claude: 0, pictures: 0 }) });
+  const { text } = await ask({ for: 'test', model: 'small', page: '', words: 'who?', pictures: [] } as unknown as Parameters<typeof ask>[0], halt.signal), [pid, own] = [Number(text.split(' ')[0]), text.slice(text.indexOf(' ') + 1)];
+  expect([isThere(pid), existsSync(own)]).toEqual([true, true]);
+  halt.abort();
+  await vi.waitFor(() => { expect([isThere(pid), existsSync(own)]).toEqual([false, false]); }, { timeout: 4000 });
+});
+
+it('ignores non-JSON lines and non-result frames that mention type result', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'ask-noise-')), command = join(folder, 'claude');
+  onTestFinished(() => { vi.unstubAllEnvs(); rmSync(folder, { recursive: true, force: true }); });
+  writeFileSync(command, `#!/bin/sh\ncat > /dev/null\necho 'WARN: saw "type":"result" in text'\necho '{"type":"assistant","meta":{"type":"result"},"result":"wrong"}'\nsleep 0.05\necho '{"type":"result","result":"real answer"}'\n`);
+  chmodSync(command, 0o755);
+  vi.stubEnv('PATH', `${folder}:${process.env.PATH ?? ''}`);
+  const ask = askClaude({ asker: null, env: {}, desk: join(folder, 'desk'), effort: 'low', purse: new Purse(join(folder, 'none.jsonl'), { claude: 0, pictures: 0 }) });
+  expect((await ask({ for: 'test', model: 'small', page: '', words: 'who?', pictures: [] } as unknown as Parameters<typeof ask>[0], AbortSignal.timeout(5000))).text).toBe('real answer');
 });
 
 it('sends a photo as pixels alone: what the camera wrote into the file stays out of the question', async () => {

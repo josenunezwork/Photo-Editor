@@ -287,6 +287,6 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
       record.madeBy = { ...madeBy, guide, ...(model === undefined ? {} : { models: [...new Set([...madeBy.models ?? [], model])] }) };
       await save();
     },
-    close: async () => { isClosed = true; closed.abort(new Error('The desk is closed.')); tools.close(); await starting; await kernel?.close(); await store.close(); },
+    close: async () => { isClosed = true; closed.abort(new Error('The desk is closed.')); const closing = tools.close(); await starting; await kernel?.close(); await store.close(); await closing; },
   };
 }

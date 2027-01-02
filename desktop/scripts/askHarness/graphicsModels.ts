@@ -11,7 +11,7 @@ import { lacksBox } from './boxPort';
 import { GRAPHICS_OPS, type ModelAt } from './graphicsAsked';
 import { inTurn, type LargeModel } from './largeModels';
 
-export interface GraphicsModel { readonly run: (view: Uint8Array, signal?: AbortSignal) => Promise<Uint8Array<ArrayBuffer>>; readonly close: () => void }
+export interface GraphicsModel { readonly run: (view: Uint8Array, signal?: AbortSignal) => Promise<Uint8Array<ArrayBuffer>>; /** Opens the page in its turn and lets it rest like one that was asked. Where that fails, the first question says so. */ readonly ahead: (signal: AbortSignal) => void; readonly close: () => void }
 
 /** At rest it holds a part of the memory of the graphics chip. */
 const REST_MS = 60_000, END_MS = 3000;
@@ -31,15 +31,23 @@ interface Opened { readonly ask: (op: number, bytes: Uint8Array) => Promise<Uint
 async function openGraphics(model: ModelAt, life: AbortSignal, onGone: () => void): Promise<Opened> {
   const lacks = lacksBox();
   // Electron's own index would fetch what is missing.
-  if (lacks) throw new NotHere(lacks);
+  if (lacks) { onGone(); throw new NotHere(lacks); }
+  if (life.aborted) { onGone(); throw new Error('The page of the graphics chip ended.'); }
   const need = createRequire(nodePath.join(import.meta.dirname, '../../package.json')), electron = need('electron') as unknown as string, { build } = need('esbuild') as typeof import('esbuild');
   const folder = mkdtempSync(nodePath.join(tmpdir(), 'graphics-')), of = (name: string): string => nodePath.join(import.meta.dirname, name), to = (name: string): string => nodePath.join(folder, name);
-  await Promise.all([
-    build({ entryPoints: [of('graphicsPage.ts')], bundle: true, platform: 'browser', format: 'iife', target: 'chrome140', outfile: to('page.js'), logLevel: 'warning', alias: { '@': nodePath.join(import.meta.dirname, '../../../src') } }),
-    build({ entryPoints: [of('graphicsInElectron.ts')], bundle: true, platform: 'node', format: 'cjs', external: ['electron'], outfile: to('main.js'), logLevel: 'warning', logOverride: { 'empty-import-meta': 'silent' } }),
-  ]);
-  if (model.script) copyFileSync(model.script, to('runtime.js')); else writeFileSync(to('runtime.js'), '');
-  for (const [name, text] of [['page.html', PAGE], ['preload.js', PRELOAD], ['package.json', '{"name":"graphics-alone","main":"main.js"}']] as const) writeFileSync(to(name), text);
+  try {
+    await Promise.all([
+      build({ entryPoints: [of('graphicsPage.ts')], bundle: true, platform: 'browser', format: 'iife', target: 'chrome140', outfile: to('page.js'), logLevel: 'warning', alias: { '@': nodePath.join(import.meta.dirname, '../../../src') } }),
+      build({ entryPoints: [of('graphicsInElectron.ts')], bundle: true, platform: 'node', format: 'cjs', external: ['electron'], outfile: to('main.js'), logLevel: 'warning', logOverride: { 'empty-import-meta': 'silent' } }),
+    ]);
+    if (life.aborted) throw new Error('The page of the graphics chip ended.');
+    if (model.script) copyFileSync(model.script, to('runtime.js')); else writeFileSync(to('runtime.js'), '');
+    for (const [name, text] of [['page.html', PAGE], ['preload.js', PRELOAD], ['package.json', '{"name":"graphics-alone","main":"main.js"}']] as const) writeFileSync(to(name), text);
+  } catch (error) {
+    onGone();
+    try { rmSync(folder, { recursive: true, force: true }); } catch { /* The system clears it. */ }
+    throw error;
+  }
   const child = spawn(electron, [folder, `--user-data-dir=${to('data')}`, folder], { stdio: ['pipe', 'pipe', 'pipe'] });
   // Chromium's own remarks start with a bracket; what is left is a fault of ours.
   child.stderr.setEncoding('utf8').on('data', (text: string) => { for (const line of text.split('\n')) if (line.trim() && !line.startsWith('[')) console.error(line); });
@@ -88,11 +96,12 @@ export function graphicsModel(model: ModelAt): GraphicsModel {
     end: () => { here?.life.abort(); here = null; },
   };
   const open = (): Here => { const life = new AbortController(), mine: Here = { life, page: openGraphics(model, life.signal, () => { if (here === mine) here = null; }) }; return mine; };
+  const restLater = (): void => { clearTimeout(rest); rest = setTimeout(() => { void own.rest(); }, REST_MS); rest.unref(); };
   const ask = async (view: Uint8Array): Promise<Uint8Array<ArrayBuffer>> => {
     clearTimeout(rest);
     const one = await (here ??= open()).page;
     hold(one.child, true);
-    try { return await one.ask(GRAPHICS_OPS.view, view); } finally { hold(one.child, false); rest = setTimeout(() => { void own.rest(); }, REST_MS); rest.unref(); }
+    try { return await one.ask(GRAPHICS_OPS.view, view); } finally { hold(one.child, false); restLater(); }
   };
   return {
     run: (view, signal = NEVER) => inTurn(own, async () => {
@@ -103,16 +112,18 @@ export function graphicsModel(model: ModelAt): GraphicsModel {
         return ask(view);
       }
     }, signal),
+    ahead: (signal) => { void inTurn(own, async () => { const { child } = await (here ??= open()).page; hold(child, false); restLater(); }, signal).catch(() => undefined); },
     close: () => { void own.rest(); },
   };
 }
 
 /** One page for all who ask in a process, also where the folder of the models is another one later. */
-export function graphicsRun(at: () => ModelAt): GraphicsModel['run'] {
+export function graphicsRun(at: () => ModelAt): Pick<GraphicsModel, 'ahead' | 'run'> {
   let running: { readonly path: string; readonly model: GraphicsModel } | null = null;
-  return (view, signal) => {
+  const here = (): GraphicsModel => {
     const model = at(), { path } = model.files.at(-1)!;
     if (running?.path !== path) { running?.model.close(); running = { path, model: graphicsModel(model) }; }
-    return running.model.run(view, signal);
+    return running.model;
   };
+  return { run: async (view, signal) => here().run(view, signal), ahead: (signal) => { try { here().ahead(signal); } catch { /* The first question says what is missing. */ } } };
 }
