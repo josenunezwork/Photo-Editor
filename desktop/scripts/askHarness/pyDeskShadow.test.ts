@@ -7,11 +7,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DeskTools } from '../pydesk/deskToolsPort';
 import { canTestDesk } from '../pydesk/lockedPython';
 import { openPyDesk, type CellResult, type PyDesk } from '../pydesk/pyDesk';
+import { thisMac } from './fineEdge/edgeHost';
+import { edgeTool } from './pyDeskEdge';
 import { shadowTool } from './pyDeskShadow';
 
 const SAMPLES = resolve(import.meta.dirname, '../../../src/ui/hub/samples');
 const no = (): Promise<never> => Promise.reject(new Error('Not asked here.'));
-const tools: DeskTools = { name: 'the shadow alone', find: no, cutout: no, more: { shadow: shadowTool }, close: () => undefined };
+const tools: DeskTools = { name: 'the shadow alone', find: no, cutout: no, more: { shadow: shadowTool, edge: edgeTool({ ...thisMac, lacks: () => 'networks' }) }, close: () => undefined };
 
 /** The bowl is lit from the right and the lamp from the left; the shoe floats above its shadow. `sides`: how much darker the ground got on the left and on the right of a thing's place. `rows_below`: how many rows under its foot it is darkest. */
 const BEGIN = `
