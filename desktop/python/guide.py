@@ -15,12 +15,13 @@ HOLDS = """What holds
 - np, cv2 and cg are imported. PIL, scipy and psd_tools are there as you know them. cg does only what stands below; do the rest with them.
 - Photos open by name: cg.open("mug.jpg"). Other given files (a list, a font) lie in ../given; an Excel list lies there as a CSV, prices.xlsx as prices.xlsx.csv, each value as Excel shows it. Fonts go by family name, such as "Avenir Next".
 - The person gets what cg.finish is given, and with it any layered file that was saved and any file that the note names. What else it saves goes along and is looked at by nobody, but for a name that begins with _. Only .png, .jpg, .webp and .tif, a layered .psd, and .csv, .tsv, .txt, .json and .md go to a person, no PDF, SVG, HTML or GIF: pages are .png pictures or a .psd. The app writes each file anew: 8 bits for each color, one picture a file, and no formula in a table.
-- What cg.cutout, cg.lay, cg.shadow, cg.clear, cg.recolor, cg.relight, cg.match, cg.write_on, cg.print_on and cg.sticker give has .ok and .why: what the tool itself found against its own work. Where .ok is False and you have another way, take it; else say it in the doubt of cg.finish. Ask no other result for .ok.
+- What cg.cutout, cg.parts, cg.lay, cg.shadow, cg.clear, cg.recolor, cg.relight, cg.match, cg.write_on, cg.print_on and cg.sticker give has .ok and .why: what the tool itself found against its own work. Where .ok is False and you have another way, take it; else say it in the doubt of cg.finish. Ask no other result for .ok.
 - More than one photo: write the work for ONE as a function and hand it to cg.each, not a for loop. In a loop one photo that stops, by an error or an assert, takes all the others with it. Do not assert that all came back: what stopped is in .left and in the note.
 - Errors: cg.WrongCall (it comes with the function's help), cg.NothingFound, cg.NoFinder (this Mac finds nothing by words).
 
 What decides whether it is right
 - Measure, do not guess. The views are smaller than the files, and a place read off one is tens of pixels out. Take places and sizes from code: cut.box, a mask, cg.text_size, cg.free_room, a color sampled from the photo. Assert what you reckoned (all of a thing inside the page, a ratio the wish names): a wrong sum shows only in the picture.
+- A thing that has a name is found with cg.find or cg.cutout, never with a rectangle.
 - A cut-out is finished. cg.cutout has cleaned its rim already: lay it with cg.lay as it is, also when it is made larger or smaller. Stretching or eroding its alpha, or pulling rim colors from inside, makes steps and dulls small bright parts.
 - One shadow call for every thing of a picture: cg.shadow, the same kind and side for all. It starts at the thing's own foot; an ellipse set by numbers floats.
 - A ground asked plain is one color from edge to edge: no run of light, no dark corners. Light belongs on the things and in their shadows.
@@ -34,6 +35,7 @@ cg: what those libraries lack
 Seeing
 {find}
 {cutout}
+{parts}
 {show}
 {from_view}
 
