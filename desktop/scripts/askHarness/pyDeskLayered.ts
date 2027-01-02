@@ -2,6 +2,7 @@
  * What cg.layered, cg.variants and the words of cg.fit and cg.sheet reach in the app: the kit's own `layers(…).set`, `variants` and `words`. Reading
  * a file and finding the layer of each column is done here; whatever sets words runs in the closed box, by the programs below, which never change.
  */
+import { APP_NAME } from '@/lib/brand';
 import { joinPsd, type PsdParts } from '@/lib/automation/programBox/kit/container';
 import { whatCannotBeDrawn } from '@/lib/automation/programBox/kit/draw';
 import { isFrame, PICTURE } from '@/lib/automation/programBox/kit/intoPlace';
@@ -11,6 +12,7 @@ import type { KitFolder } from '@/lib/automation/programBox/kit/folder';
 import type { Doc, Layer } from '@/lib/automation/programBox/kit/kit';
 import { namesIn } from '@/lib/automation/programBox/kit/layerList';
 import { breaksOf, typeset } from '@/lib/automation/programBox/kit/lettering/type';
+import * as records from '@/lib/automation/programBox/kit/records';
 import { checkApart, rowNames } from '@/lib/automation/programBox/kit/rowNames';
 import { contentsOf } from '@/lib/automation/programBox/kit/smartObject';
 import { takeInto } from '@/lib/automation/programBox/kit/takeOut';
@@ -26,7 +28,7 @@ import type { Rounds } from './pyDeskRounds';
 import { rowsTool } from './pyDeskRows';
 
 /** Goes into the print of each call: raise it when a function behind these gives something else, or old answers are given out for new ones. */
-const MADE = 4;
+const MADE = 5;
 const MOST_FILE = 480 * 1024 * 1024, MOST_ROWS = 1000, MOST_COLUMNS = 120, MOST_CELL = 5000, MOST_SIZES = 12, MOST_WORDS = 400;
 /** The kit names no more than so many files in one of its sentences, so one program makes no more of them. */
 const MOST_A_PROGRAM = 30;
@@ -67,7 +69,7 @@ const undrawnIn = (doc: Doc): readonly string[] => (doc.file.depth === 8 && doc.
 export const isMarkedOld = ({ resources }: PsdParts): boolean => resources.some(({ data, id }) => id === 1057 && data.length > 4 && data[4] === 0);
 /** What the kit tells of such a file, with the reason in it. */
 const IS_OLD = /^The finished picture inside the file is the old one, because ([^]*?)\.(?: Previews show it|$)/u;
-/** Programs that cannot read layers show that picture, whatever its mark says: an old price, an old name. So a white page takes its place, as in a file that Photoshop saves without one. */
+/** Programs that cannot read layers show that picture, whatever its mark says: an old price, an old name. So a white page takes its place, always marked as undrawn (resource 1057 hasRealMergedData = false) and without a stale thumbnail (1036), as in a file that Photoshop saves without one. */
 export function withoutOldPicture(file: PsdParts): Uint8Array {
   const { channels, depth, height, version, width } = file, across = Math.ceil(width * depth / 8), wide = version === 2 ? 4 : 2, runs = Math.ceil(across / 128), rows = channels * height, picture = new Uint8Array(2 + rows * (wide + runs * 2)), view = new DataView(picture.buffer);
   view.setUint16(0, 1);
@@ -76,7 +78,15 @@ export function withoutOldPicture(file: PsdParts): Uint8Array {
     // Each run is its length and the byte that it repeats; one alone is written as it is.
     for (let run = 0; run < runs; run += 1) { const at = 2 + rows * wide + (row * runs + run) * 2, many = Math.min(128, across - run * 128); picture[at] = many === 1 ? 0 : 257 - many; picture[at + 1] = 255; }
   }
-  return joinPsd({ ...file, picture });
+  const has1057 = file.resources.some(({ data, id }) => id === 1057 && data.length > 4);
+  const mark = has1057 ? [] : records.makeParts(file, { imageResources: { versionInfo: { hasRealMergedData: false, writerName: APP_NAME, readerName: 'Adobe Photoshop', fileVersion: 1 } } }).resources.filter(({ id }) => id === 1057);
+  const resources = [
+    ...file.resources
+      .filter(({ id }) => id !== 1036)
+      .map((res) => (res.id === 1057 && res.data.length > 4 ? { ...res, data: Uint8Array.from(res.data, (v, i) => (i === 4 ? 0 : v)) } : res)),
+    ...mark,
+  ];
+  return joinPsd({ ...file, resources, picture });
 }
 const placeOf = ({ bottom, left, right, top }: Layer): readonly number[] => [left, top, right, bottom];
 /** A photo that stands there free, without a ground, is no frame that another photo can fill. */

@@ -1,14 +1,16 @@
 /** End-to-end tests for taking live layers/groups out of one layered file and laying them into a cg.doc. */
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readPsd, writePsdUint8Array, type Layer as PsdLayer } from 'ag-psd';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { splitPsd } from '@/lib/automation/programBox/kit/container';
+
 import { canTestDesk } from '../pydesk/lockedPython';
 import { openPyDesk, type CellResult, type PyDesk } from '../pydesk/pyDesk';
 import { deskBoxes } from './pyDeskBoxes';
-import { layeredTools } from './pyDeskLayered';
+import { isMarkedOld, layeredTools } from './pyDeskLayered';
 import { lettersInBox } from './pyDeskLetters';
 import { inRounds } from './pyDeskRounds';
 import { moreTools } from './pyDeskToolsMore';
@@ -211,5 +213,138 @@ say(first_child=[l.name for l in b1.layers if l.kind != 'group'][0], second_chil
     expect(said.twin_err).toContain('Box 1');
     expect(said.limit_err).toContain('200');
     expect(said.btn_w).toBe(80);
+  });
+
+  it('rejects non-finite width/height as WrongCall and draws missing-font text edits with a named stand-in while keeping the original font live', async () => {
+    // Build a PSD whose text layer asks for a font that is not installed on this Mac, using real glyphs from live.psd.
+    const livePsd = readPsd(readFileSync(join(at, 'work', 'live.psd')), { useImageData: true });
+    const offer = livePsd.children!.find((l) => l.name === 'Offer')!;
+    const price = offer.children!.find((l) => l.name === 'Price')!;
+    const missingFontBytes = new Uint8Array(writePsdUint8Array({
+      ...livePsd,
+      children: livePsd.children!.map((l) => (l.name !== 'Offer' ? l : {
+        ...l,
+        children: l.children!.map((c) => (c.name !== 'Price' ? c : {
+          ...c,
+          text: {
+            text: c.text!.text,
+            transform: c.text!.transform!,
+            style: { font: { name: 'MissingWinFont-Bold' }, fontSize: 36, fillColor: { r: 255, g: 255, b: 255 } },
+            styleRuns: [{ length: c.text!.text.length, style: { font: { name: 'MissingWinFont-Bold' }, fontSize: 36, fillColor: { r: 255, g: 255, b: 255 } } }],
+          },
+        })),
+      })),
+    }, { noBackground: true }));
+    writeFileSync(join(at, 'given', 'winfont.psd'), missingFontBytes);
+
+    const said = await facts<{ nan_err: string; inf_err: string; undrawn: string | null; text: string; font: string; printed_set: string; diff_from_old: number; undrawn_flag: string | null; undrawn_open_err: string }>(`
+import io, contextlib
+kit = cg.layered('winfont.psd')
+part = kit.take('Offer')
+nan_err = refused(lambda: cg.doc(200, 200).add(part, width=float('nan')))
+inf_err = refused(lambda: cg.doc(200, 200).add(part, height=float('inf')))
+old_img = part.img.copy()
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    part.set({'Price': '$199'})
+page = cg.doc(400, 300)
+page.add(np.full((300, 400, 4), (240, 240, 240, 255), np.uint8), 'BG')
+page.add(part, at=(60, 50))
+page.save('winfont-out.psd')
+opened = cg.layered('winfont-out.psd')
+flat = cg.open('winfont-out.psd')
+p = opened.find('Price')
+diff = float(np.abs(flat[50:150, 60:240, :3].astype(np.float32) - old_img[:, :, :3].astype(np.float32)).mean())
+# Truly undrawn edit (emoji cannot be drawn) must mark the doc output undrawn and refuse cg.open instead of returning a white page.
+part2 = kit.take('Offer')
+part2.set({'Price': '🎉'})
+page2 = cg.doc(400, 300)
+page2.add(np.full((300, 400, 4), (240, 240, 240, 255), np.uint8), 'BG')
+page2.add(part2, at=(60, 50))
+page2.save('undrawn-out.psd')
+undrawn_opened = cg.layered('undrawn-out.psd')
+undrawn_open_err = refused(lambda: cg.open('undrawn-out.psd'))
+say(nan_err=nan_err, inf_err=inf_err, undrawn=opened._undrawn, text=p.text, font=p.font, printed_set=buf.getvalue(), diff_from_old=diff, undrawn_flag=undrawn_opened._undrawn, undrawn_open_err=undrawn_open_err)
+`);
+    expect(said.nan_err).toContain('width');
+    expect(said.inf_err).toContain('height');
+    expect(said.undrawn).toBeNull();
+    expect(said.text).toBe('$199');
+    expect(said.font).toBe('MissingWinFont-Bold');
+    expect(said.printed_set).toContain('MissingWinFont-Bold');
+    expect(said.printed_set).toMatch(/stood in/iu);
+    expect(said.diff_from_old).toBeGreaterThan(0.5);
+    expect(said.undrawn_flag).not.toBeNull();
+    expect(said.undrawn_open_err).toContain('no finished picture');
+    expect(price.text?.text).toBe('$299');
+  });
+});
+
+describe('docTool undrawn guard and .psb resize handling', () => {
+  const packStrip = (bytes: Uint8Array) => {
+    const ACROSS = 1024, rows = Math.ceil(bytes.length / (ACROSS * 4)), data = new Uint8ClampedArray(rows * ACROSS * 4);
+    data.set(bytes, 0);
+    return { width: ACROSS, height: rows, data };
+  };
+
+  it('always writes resource 1057 (hasRealMergedData = false) and strips 1036 when docTool output is undrawn', async () => {
+    const partPsd = new Uint8Array(writePsdUint8Array({
+      width: 100, height: 60, imageData: solid(100, 60, [34, 68, 102]),
+      children: [{ name: 'Item', left: 10, top: 10, right: 90, bottom: 50, imageData: solid(80, 40, [255, 255, 255]) }],
+    }, { noBackground: true }));
+    const tools = moreTools({ set: () => Promise.reject(new Error('no')), close: () => undefined });
+    const bg = solid(200, 120, [51, 68, 85]);
+    const bgStrip = { width: 1024, height: Math.ceil((200 * 120) / 1024), data: new Uint8ClampedArray(Math.ceil((200 * 120) / 1024) * 1024 * 4) };
+    bgStrip.data.set(bg.data, 0);
+    const partStrip = packStrip(partPsd);
+    const call = tools.doc!(
+      {
+        width: 200, height: 120, groups: [],
+        layers: [
+          { name: 'BG', at: [0, 0], size: [200, 120], opacity: 1, blend: 'normal', words: null, part: null },
+          { name: 'Item', at: [20, 20], size: null, opacity: 1, blend: 'normal', words: null, part: { bytes: partPsd.length, width: null, height: null, rename: false, undrawn: '“Item”: cannot be drawn' } },
+        ],
+      },
+      [bgStrip, partStrip],
+    )!;
+    const res = await call.make([bgStrip, partStrip], new AbortController().signal);
+    const outBytes = res.blocks[0]!;
+    const parsed = splitPsd(outBytes);
+    expect(isMarkedOld(parsed)).toBe(true);
+    expect(parsed.resources.some((r) => r.id === 1057 && r.data[4] === 0)).toBe(true);
+    expect(parsed.resources.some((r) => r.id === 1036)).toBe(false);
+    expect(readPsd(outBytes, { skipLayerImageData: true, skipCompositeImageData: true }).imageResources?.versionInfo?.hasRealMergedData).toBe(false);
+  });
+
+  it('uses .psb filenames and the real group name when resizing a .psb part with text in the box', async () => {
+    const psbBytes = new Uint8Array(writePsdUint8Array({
+      width: 100, height: 50, imageData: solid(100, 50, [34, 68, 102]),
+      children: [{
+        name: 'Label', left: 10, top: 10, right: 90, bottom: 40, imageData: solid(80, 30, [255, 255, 255]),
+        text: { text: 'Hi', transform: [1, 0, 0, 1, 15, 32], style: { font: { name: 'Helvetica' }, fontSize: 20, fillColor: { r: 255, g: 255, b: 255 } } },
+      }],
+    }, { noBackground: true, psb: true }));
+    let captured: { keys: string[]; ask: Record<string, unknown> } | null = null;
+    const tools = moreTools({
+      set: () => Promise.reject(new Error('no')),
+      run: async (_program, _signal, given) => {
+        const askBytes = given?.['ask.json'] && 'bytes' in given['ask.json'] ? given['ask.json'].bytes : new Uint8Array();
+        captured = { keys: Object.keys(given ?? {}), ask: JSON.parse(new TextDecoder().decode(askBytes)) as Record<string, unknown> };
+        throw new Error('stop');
+      },
+      close: () => undefined,
+    });
+    const bgStrip = { width: 1024, height: 1, data: new Uint8ClampedArray(1024 * 4) };
+    const partStrip = packStrip(psbBytes);
+    const call = tools.doc!(
+      {
+        width: 200, height: 100, groups: [],
+        layers: [{ name: 'Banner', at: [0, 0], size: null, opacity: 1, blend: 'normal', words: null, part: { bytes: psbBytes.length, width: 150, height: null, rename: false, undrawn: null } }],
+      },
+      [bgStrip, partStrip],
+    )!;
+    await expect(call.make([bgStrip, partStrip], new AbortController().signal)).rejects.toThrow('stop');
+    expect(captured!.keys).toContain('part.psb');
+    expect(captured!.ask).toMatchObject({ partName: 'part.psb', outName: 'resized.psb', name: 'Banner', width: 150 });
   });
 });

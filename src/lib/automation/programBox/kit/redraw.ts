@@ -12,8 +12,29 @@ export interface Wording {
   readonly styles: readonly WordStyle[]; readonly old: Styled; readonly now: Styled; readonly align: 'left' | 'center' | 'right';
   /** Lines break by themselves at this width, and Photoshop shows only those that stand over the lower edge of the box, a place on the canvas. */ readonly boxWidth: number | null; readonly boxBottom?: number;
   /** Where the new words may stand. Without it they take the room they need. */ readonly room?: Box; readonly mostLines?: number;
+  /** When a font is missing on this Mac, draw the changed words with the nearest installed font instead of leaving them undrawn. */ readonly allowSubstitute?: boolean;
 }
-export interface Drawn { readonly picture: Picture; /** The size of the letters, as a share of what it was. */ readonly scale: number; /** The words, with the breaks that were put in. */ readonly text: string; /** What the fonts have no letters for: another font drew it. */ readonly lacking: readonly { readonly font: string; readonly letters: string }[] }
+export interface Drawn { readonly picture: Picture; /** The size of the letters, as a share of what it was. */ readonly scale: number; /** The words, with the breaks that were put in. */ readonly text: string; /** What the fonts have no letters for: another font drew it. */ readonly lacking: readonly { readonly font: string; readonly letters: string }[]; /** Missing fonts for which an installed font stood in when drawing the picture. */ readonly stoodIn?: readonly { readonly missing: string; readonly used: string }[] }
+
+const SANS_FONTS: readonly string[] = [
+  'Helvetica Neue', 'Helvetica', 'Arial', 'Avenir Next', 'PingFang SC', 'Hiragino Sans',
+  'Trebuchet MS', 'Verdana', 'Tahoma', 'Gill Sans', 'Futura', 'Optima',
+];
+const SERIF_FONTS: readonly string[] = ['Georgia', 'Times New Roman', 'Baskerville', 'Palatino', 'Hiragino Mincho ProN'];
+const MONO_FONTS: readonly string[] = ['Menlo', 'Courier New'];
+const SUBSTITUTE_FONTS: readonly string[] = [...SANS_FONTS, ...SERIF_FONTS, ...MONO_FONTS];
+
+function candidatesFor(missingFonts: readonly string[]): readonly string[] {
+  const joined = missingFonts.join(' ');
+  if (/mono|courier|consolas|menlo|code|fixed|typewriter|inconsolata/iu.test(joined)) return [...MONO_FONTS, ...SANS_FONTS];
+  if (/serif|times|georgia|garamond|baskerville|palatino|didot|bodoni|caslon|cambria|mincho|song|ming|simsun|fangsong|kaiti|playfair|merriweather|lora/iu.test(joined) && !/sans/iu.test(joined)) {
+    return [...SERIF_FONTS, ...SANS_FONTS];
+  }
+  if (/yahei|hei|gothic|sans|grotesk|grotesque|segoe|calibri|tahoma|verdana|roboto|inter|lato|montserrat|poppins|proxima|gotham|avenir|futura|arial|helvetica|ubuntu|meiryo|malgun|pingfang/iu.test(joined)) {
+    return SANS_FONTS;
+  }
+  return SUBSTITUTE_FONTS;
+}
 
 const WEIGHTS: Readonly<Record<string, number>> = { thin: 100, hairline: 100, extralight: 200, ultralight: 200, light: 300, regular: 400, roman: 400, book: 400, normal: 400, medium: 500, semibold: 600, demibold: 600, demi: 600, bold: 700, extrabold: 800, ultrabold: 800, heavy: 800, black: 900 };
 /** How this Mac's Japanese fonts are called in a file, and as a family. */
@@ -52,10 +73,14 @@ interface Line { readonly pieces: readonly Piece[]; readonly width: number; read
 class Setter {
   /** The first font that is not on this Mac, or has no name we know. */
   missing: string | null = null;
-  constructor(private readonly folder: Pick<KitFolder, 'letters' | 'advance'>, private readonly styles: readonly WordStyle[], private readonly align: Wording['align'], private readonly boxWidth: number | null, private readonly unkerned: boolean) {}
+  constructor(private readonly folder: Pick<KitFolder, 'letters' | 'advance'>, private readonly styles: readonly WordStyle[], private readonly align: Wording['align'], private readonly boxWidth: number | null, private readonly unkerned: boolean, private readonly substitutes?: ReadonlyMap<string, string>) {}
   private how({ bold, color, font, italic, size, tracking }: WordStyle, scale: number): Lettering | null {
-    const known = familyOf(font);
-    return known && { font: known.family, size: size * scale, color, bold: known.weight >= 600, weight: bold ? Math.max(700, known.weight) : known.weight, italic: known.italic || italic, spacing: tracking / 1000 * size * scale, ...(this.unkerned ? { unkerned: true } : {}) };
+    const known = familyOf(font), sub = this.substitutes?.get(font);
+    if (!known && !sub) return null;
+    const family = sub ?? known!.family;
+    const weight = known ? known.weight : /bold|heavy|black|demi|semi/iu.test(font) ? 700 : /light|thin/iu.test(font) ? 300 : /medium/iu.test(font) ? 500 : 400;
+    const slant = known ? known.italic : /italic|oblique|it$/iu.test(font);
+    return { font: family, size: size * scale, color, bold: weight >= 600, weight: bold ? Math.max(700, weight) : weight, italic: slant || italic, spacing: tracking / 1000 * size * scale, ...(this.unkerned ? { unkerned: true } : {}) };
   }
   private wide(text: string, style: WordStyle, scale: number): number {
     const how = this.how(style, scale), said = style.isCaps ? text.toUpperCase() : text;
@@ -160,10 +185,10 @@ export function inLines(text: string, lines: number, long: (text: string) => num
 /** A picture with colors of its own. Signs like © and ✓ are letters. */
 const EMOJI = /\p{Regional_Indicator}{2}|\p{Emoji_Presentation}|\p{Emoji}\ufe0f\u20e3?/u;
 /** Letters of the words that their own font does not have, for each font. */
-function lackingIn(folder: Pick<KitFolder, 'lacking'>, styles: readonly WordStyle[], { of, text }: Styled): Drawn['lacking'] {
+function lackingIn(folder: Pick<KitFolder, 'lacking'>, styles: readonly WordStyle[], { of, text }: Styled, substitutes?: ReadonlyMap<string, string>): Drawn['lacking'] {
   const said = new Map<string, string>();
   for (let at = 0; at < text.length; at += 1) { const { font, isCaps } = styles[of[at]!]!; said.set(font, (said.get(font) ?? '') + (isCaps ? text[at]!.toUpperCase() : text[at]!)); }
-  return [...said].flatMap(([name, own]) => { const font = familyOf(name)?.family, letters = font && folder.lacking?.(own, font); return font && letters ? [{ font, letters }] : []; });
+  return [...said].flatMap(([name, own]) => { const font = substitutes?.get(name) ?? familyOf(name)?.family, letters = font && folder.lacking?.(own, font); return font && letters ? [{ font, letters }] : []; });
 }
 
 /** `likeness`, or 0 for two of clearly different sizes. */
@@ -172,23 +197,109 @@ const likeTo = (made: Picture, shown: Picture): number => {
   return Math.abs(made.width - shown.width) > slack || Math.abs(made.height - shown.height) > slack ? 0 : likeness(made, shown);
 };
 
+/** Centered/aligned likeness for comparing a candidate font whose bounding box may differ by a few pixels. */
+function alignedLikeness(made: Picture, shown: Picture, align: Wording['align']): number {
+  const one = softened(shown), other = softened(made);
+  const baseDx = align === 'center' ? Math.round((other.width - one.width) / 2) : align === 'right' ? other.width - one.width : 0;
+  const baseDy = Math.round((other.height - one.height) / 2);
+  const width = Math.max(one.width, other.width), height = Math.max(one.height, other.height);
+  const at = (from: typeof one, x: number, y: number): number => (x < 0 || y < 0 || x >= from.width || y >= from.height ? 0 : from.cover[y * from.width + x]!);
+  let best = 0;
+  for (let dy = -2; dy <= 2; dy += 1) for (let dx = -2; dx <= 2; dx += 1) {
+    let both = 0, all = 0;
+    for (let y = -2; y <= height + 1; y += 1) for (let x = -2; x <= width + 1; x += 1) {
+      const a = at(one, x, y), b = at(other, x + baseDx + dx, y + baseDy + dy);
+      both += Math.min(a, b); all += Math.max(a, b);
+    }
+    best = Math.max(best, all ? both / all : 0);
+  }
+  return best;
+}
+
+/** Finds the nearest installed font for missing fonts by comparing how each draws the old words against the stored ink. */
+function nearestSubstitute(
+  folder: Pick<KitFolder, 'letters' | 'advance' | 'lacking'>,
+  styles: readonly WordStyle[],
+  align: Wording['align'],
+  boxWidth: number | null,
+  old: Styled,
+  now: Styled,
+  storedInk: Picture,
+): { readonly setter: Setter; readonly before: Picture; readonly substitutes: ReadonlyMap<string, string>; readonly stoodIn: readonly { readonly missing: string; readonly used: string }[] } | null {
+  const missingFonts = [...new Set(styles.map(({ font }) => font))].filter((font) => {
+    const known = familyOf(font);
+    return !known || folder.letters('a', { font: known.family, size: 20, color: '#000000', bold: false }) === null;
+  });
+  if (!missingFonts.length) return null;
+  const preferred = candidatesFor(missingFonts);
+  const installed = preferred.filter((family) => folder.letters('a', { font: family, size: 20, color: '#000000', bold: false }) !== null);
+  const fallbackInstalled = installed.length ? installed : SUBSTITUTE_FONTS.filter((family) => folder.letters('a', { font: family, size: 20, color: '#000000', bold: false }) !== null);
+  if (!fallbackInstalled.length) return null;
+  const covering = fallbackInstalled.filter((family) => !folder.lacking?.(now.text, family));
+  const pool = covering.length ? covering : fallbackInstalled;
+  const scoreOf = (made: Picture): number => alignedLikeness(made, storedInk, align)
+    - 0.25 * Math.abs(made.width - storedInk.width) / Math.max(1, storedInk.width)
+    - 0.25 * Math.abs(made.height - storedInk.height) / Math.max(1, storedInk.height);
+  let best: { readonly family: string; readonly setter: Setter; readonly before: Picture; readonly score: number; readonly substitutes: ReadonlyMap<string, string> } | null = null;
+  for (const family of pool) {
+    const substitutes = new Map(missingFonts.map((missing) => [missing, family]));
+    const own = new Setter(folder, styles, align, boxWidth, false, substitutes);
+    const made = own.draw(own.lines(old, 1), 1);
+    if (own.missing || !made) continue;
+    const score = scoreOf(made);
+    if (!best || score > best.score) best = { family, setter: own, before: made, score, substitutes };
+  }
+  if (!best) return null;
+  const unkerned = new Setter(folder, styles, align, boxWidth, true, best.substitutes);
+  const madeUnkerned = unkerned.draw(unkerned.lines(old, 1), 1);
+  if (!unkerned.missing && madeUnkerned) {
+    const scoreU = scoreOf(madeUnkerned);
+    if (scoreU > best.score) best = { ...best, setter: unkerned, before: madeUnkerned, score: scoreU };
+  }
+  return {
+    setter: best.setter,
+    before: best.before,
+    substitutes: best.substitutes,
+    stoodIn: missingFonts.map((missing) => ({ missing, used: best.family })),
+  };
+}
+
 /** The smallest share of its size that a line of words may shrink to; below 0.86 two lines are better, where they may be. */
 export const SMALLEST = 0.6;
 /** In three lines letters begin larger, so that one endless word may shrink further before it gets no card at all. */
 const SMALLEST_ALONE = 0.3;
 
-export function wordsDrawnAnew(folder: Pick<KitFolder, 'letters' | 'advance' | 'lacking'>, stored: Picture, { align, boxBottom = Infinity, boxWidth, mostLines = 2, now, old, room, styles }: Wording): Drawn | { readonly why: string; /** Not even Photoshop could set them there. */ readonly noRoom?: true } {
+export function wordsDrawnAnew(folder: Pick<KitFolder, 'letters' | 'advance' | 'lacking'>, stored: Picture, { align, allowSubstitute = false, boxBottom = Infinity, boxWidth, mostLines = 2, now, old, room, styles }: Wording): Drawn | { readonly why: string; /** Not even Photoshop could set them there. */ readonly noRoom?: true } {
   const was = inkBox(stored), tries = [false, true].map((unkerned) => { const own = new Setter(folder, styles, align, boxWidth, unkerned), made = own.draw(own.lines(old, 1), 1); return { setter: own, before: made, like: made && was ? likeTo(made, cut(stored, was)) : 0 }; });
   // Files made elsewhere set pairs of letters without the font's own distances: the way that looks like the file is taken.
-  const { before, like, setter } = tries[1]!.like > tries[0]!.like ? tries[1]! : tries[0]!;
+  const bestTry = tries[1]!.like > tries[0]!.like ? tries[1]! : tries[0]!, { like } = bestTry;
+  let { before, setter } = bestTry;
+  let substitutes: ReadonlyMap<string, string> | undefined;
+  let stoodIn: Drawn['stoodIn'];
+  if (setter.missing && allowSubstitute && was) {
+    const found = nearestSubstitute(folder, styles, align, boxWidth, old, now, cut(stored, was));
+    if (found) {
+      ({ before, setter, stoodIn, substitutes } = found);
+    }
+  }
   if (setter.missing) return { why: familyOf(setter.missing) ? `its font ${setter.missing} is not on this Mac` : `its font ${setter.missing} is of a cut this kit cannot name` };
   if (!before || !was) return { why: 'the file holds no picture of its old words' };
   const biggest = Math.max(...styles.map(({ size }) => size));
-  if (like < (biggest < 32 ? 0.62 : biggest < 48 ? 0.7 : 0.75)) return { why: `this Mac draws its old words in ${styles[0]!.font} unlike the file shows them` };
+  if (!stoodIn?.length && like < (biggest < 32 ? 0.62 : biggest < 48 ? 0.7 : 0.75)) return { why: `this Mac draws its old words in ${styles[0]!.font} unlike the file shows them` };
   const emoji = EMOJI.exec(now.text);
   if (emoji) return { why: `“${emoji[0]}” in its words is a picture in colors of its own, which cannot be drawn here` };
   // The point all lines are set from, on the canvas.
-  const x = was.left - before.left, y = was.top - before.top, wide = (one: Styled): number => Math.max(...setter.lines(one, 1).map(({ width }) => width));
+  const x = stoodIn?.length
+    ? align === 'center'
+      ? Math.round((was.left + was.right) / 2 - (before.left + before.width / 2))
+      : align === 'right'
+        ? was.right - (before.left + before.width)
+        : was.left - before.left
+    : was.left - before.left;
+  const y = stoodIn?.length
+    ? Math.round((was.top + was.bottom) / 2 - (before.top + before.height / 2))
+    : was.top - before.top;
+  const wide = (one: Styled): number => Math.max(...setter.lines(one, 1).map(({ width }) => width));
   let scale = 1, said = now, picture = setter.draw(setter.lines(now, 1), 1);
   // A box that is smaller than its old words says nothing of the room for new ones.
   const deepest = Math.max(boxBottom - y + 1, setter.lines(old, 1).at(-1)!.down), widest = boxWidth === null ? Infinity : Math.max(boxWidth, wide(old)) + 2;
@@ -215,5 +326,5 @@ export function wordsDrawnAnew(folder: Pick<KitFolder, 'letters' | 'advance' | '
     picture = setter.draw(setter.lines(said, scale), scale);
   }
   if (setter.missing) return { why: `its font ${setter.missing} is not on this Mac` };
-  return picture ? { picture: { ...picture, left: picture.left + x, top: picture.top + y }, scale, text: said.text, lacking: lackingIn(folder, styles, now) } : { why: 'there is nothing to draw in its new words' };
+  return picture ? { picture: { ...picture, left: picture.left + x, top: picture.top + y }, scale, text: said.text, lacking: lackingIn(folder, styles, now, substitutes), ...(stoodIn?.length ? { stoodIn } : {}) } : { why: 'there is nothing to draw in its new words' };
 }

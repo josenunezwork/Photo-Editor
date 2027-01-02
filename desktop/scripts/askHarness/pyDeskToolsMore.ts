@@ -21,7 +21,7 @@ import { areaOf, asPicture, bytesOf, isMaskOf, maskIn, type Size } from './pyDes
 import { shadowTool } from './pyDeskShadow';
 
 /** Goes into the print of each call: raise it when a function behind these gives something else, or old answers are given out for new ones. */
-const MADE = 8;
+const MADE = 9;
 type Values = Parameters<NamedTool>[0];
 
 const isIn = (value: unknown, least: number, most: number): value is number => typeof value === 'number' && value >= least && value <= most;
@@ -165,13 +165,13 @@ async function openPartDoc(bytes: Uint8Array<ArrayBuffer>): Promise<Doc> {
   const folder: KitFolder = { names: [name], open: null, results: [], print: () => undefined, letters: () => null, read: () => Promise.resolve(bytes), readLayer: () => Promise.reject(new Error('No picture is open.')) };
   return (makeCommands(folder).names.openFile as (name: string) => Promise<Doc>)(name);
 }
-const RESIZE_PART = `const { width, height } = JSON.parse(await readText('ask.json')), doc = await openFile('part.psd');
-const top = doc.layers.length === 1 ? doc.layers[0] : doc.group(doc.layers, 'Part');
+const RESIZE_PART = `const { width, height, name, partName, outName } = JSON.parse(await readText('ask.json')), doc = await openFile(partName);
+const top = doc.layers.length === 1 ? doc.layers[0] : doc.group(doc.layers, name);
 top.resize(width !== null ? { width } : { height });
 if (width !== null && top.width !== width) top.resize({ width });
 else if (height !== null && top.height !== height) top.resize({ height });
 for (const one of doc.all()) if (one.kind === 'text') one.sharpWords();
-doc.saveCopy('resized.psd');
+doc.saveCopy(outName);
 answer({ say: 'Resized.', value: doc.noted });`;
 
 /** `groups`: each of numbers; a group is numbered on after the layers and the groups before it. */
@@ -201,7 +201,8 @@ const docTool = (letters: DeskLetters): NamedTool => ({ groups, height, layers, 
             else if (isMarkedOld(partDoc.file)) undrawnNotes.push(`“${name}” has changes that only Photoshop can draw`);
             if (part.width !== null || part.height !== null) {
               if (partAll.some(({ kind }) => kind === 'text') && letters.run) {
-                const outcome = await letters.run(RESIZE_PART, signal, { 'part.psd': { bytes: raw }, 'ask.json': { bytes: new TextEncoder().encode(JSON.stringify({ width: part.width, height: part.height })) } });
+                const isPsb = raw[5] === 2, partName = isPsb ? 'part.psb' : 'part.psd', outName = isPsb ? 'resized.psb' : 'resized.psd';
+                const outcome = await letters.run(RESIZE_PART, signal, { [partName]: { bytes: raw }, 'ask.json': { bytes: new TextEncoder().encode(JSON.stringify({ width: part.width, height: part.height, name, partName, outName })) } });
                 const resized = outcome.results.findLast((result) => result.kind === 'photoshop');
                 if (!resized) throw new Error('The box gave no resized part.');
                 partDoc = await openPartDoc(new Uint8Array(resized.bytes));
@@ -243,11 +244,7 @@ const docTool = (letters: DeskLetters): NamedTool => ({ groups, height, layers, 
         let file = folder.results[0]!.bytes;
         const parsed = splitPsd(file);
         if (undrawnNotes.length || isMarkedOld(parsed)) {
-          const has1057 = parsed.resources.some(({ id, data }) => id === 1057 && data.length > 4);
-          const resources = has1057
-            ? parsed.resources.map((res) => (res.id === 1057 && res.data.length > 4 ? { ...res, data: Uint8Array.from(res.data, (v, i) => (i === 4 ? 0 : v)) } : res))
-            : parsed.resources;
-          file = withoutOldPicture({ ...parsed, resources });
+          file = withoutOldPicture(parsed);
         }
         return { value: { bytes: file.byteLength, notes: [...new Set(notes)] }, blocks: [file] };
       } catch (error) { throw error instanceof ToldFailure ? error : new ToldFailure((error as Error).message); }

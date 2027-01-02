@@ -86,13 +86,13 @@ class Doc:
                 raise WrongCall('give width or height, not both: a taken part keeps its shape.')
             scaled_w = scaled_h = None
             if width is not None:
-                if isinstance(width, bool) or not isinstance(width, (int, float, np.integer, np.floating)) or not 1 <= round(float(width)) <= MOST_SIDE:
+                if isinstance(width, bool) or not isinstance(width, (int, float, np.integer, np.floating)) or not np.isfinite(float(width)) or not 1 <= round(float(width)) <= MOST_SIDE:
                     raise WrongCall(f'width must be from 1 to {MOST_SIDE} pixels, not {width!r}.')
                 scaled_w = int(round(float(width)))
                 if img.width and round(img.height * scaled_w / img.width) > MOST_SIDE:
                     raise WrongCall(f'at width {scaled_w}, the height would exceed {MOST_SIDE} pixels.')
             if height is not None:
-                if isinstance(height, bool) or not isinstance(height, (int, float, np.integer, np.floating)) or not 1 <= round(float(height)) <= MOST_SIDE:
+                if isinstance(height, bool) or not isinstance(height, (int, float, np.integer, np.floating)) or not np.isfinite(float(height)) or not 1 <= round(float(height)) <= MOST_SIDE:
                     raise WrongCall(f'height must be from 1 to {MOST_SIDE} pixels, not {height!r}.')
                 scaled_h = int(round(float(height)))
                 if img.height and round(img.width * scaled_h / img.height) > MOST_SIDE:
