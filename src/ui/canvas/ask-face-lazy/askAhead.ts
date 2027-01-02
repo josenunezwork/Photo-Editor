@@ -14,7 +14,7 @@ export interface AskAhead { readonly sends: AskSends; readonly files: readonly F
 export async function lookAhead(actions: CanvasActions, files: readonly File[] | null, signal: AbortSignal, added: File | null = null): Promise<AskAhead | null> {
   const road = askRoads.make(actions), sends = await road.sends(files, signal, added);
   // Why not, the bar says: the box opens it then.
-  return sends && !('cannot' in sends) && !signal.aborted ? { sends, files, says: COPY.line(sends), begin: (words) => {
+  return sends && !('cannot' in sends) && !signal.aborted ? { sends, files, says: sends.line ?? COPY.line(sends), begin: (words) => {
     const said: AskFaceEvent[] = [];
     let hear: ((event: AskFaceEvent) => void) | null = null;
     const run = road.begin({ words, files, pictures: sends.pictures.length > 0, ...(added ? { added } : {}) }, (event) => { if (hear) hear(event); else said.push(event); });

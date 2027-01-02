@@ -30,6 +30,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { filesLeftBehind, FinishedFiles, leaveBehind, leaveBehindToo, type UnsavedFile } from '@/ui/canvas/program-box-lazy/finishedFiles';
+import { boxOfLayer } from '@/ui/canvas/ask-live-lazy/AskLivePlaces';
 import { bitmapOf } from '@/ui/canvas/program-box-lazy/packedPictures';
 import { namesSent, plainSay, PROGRAM_BOX_COPY, sentWords, writerName, writerTrouble } from '@/ui/canvas/program-box-lazy/programBoxCopy';
 import { openProgramBoxDraft, type ProgramBoxDraft } from '@/ui/canvas/program-box-lazy/programBoxDraft';
@@ -40,6 +41,7 @@ import { programLive, type ProgramLive } from '@/ui/canvas/program-box-lazy/prog
 import { newRecord, runProgramOver, type RunRecord } from '@/ui/canvas/program-box-lazy/programOver';
 import { checkStillThere, fixWhatMayLeave, untilInFront } from '@/ui/canvas/program-box-lazy/whatMayLeave';
 
+import { askedLooks } from './askedLooks';
 import { lookAtDraft } from './draftLook';
 import { declineLacks, isEngineOff, lacksModel, provide } from './cutterHere';
 import { keepStay, stayUnder } from './deskStays';
@@ -52,7 +54,7 @@ const COPY = {
   keyOver: (usd: string) => `This wish has cost ${usd} so far, and too little is left of its amount. Go on with a new one?`, onKey: 'Use your API key this once?', onKeyGets: 'Claude gets the same as before.',
   layer: (name: string) => `the layer “${name}”`, /** `looks`: who looks at the result. */ short: (who: string, pictures: number, lists: number, looks: string | null, isOpen: boolean, names: readonly string[]) => { const close = pictures > 0 ? `close views, up to full size, of your ${isOpen || pictures === 1 ? 'photo' : 'photos'} and of the result` : 'what was made of them'; const all = ['your words', ...(lists > 0 ? [lists > 1 ? 'your lists' : 'your list'] : []), ...(pictures > 0 ? [pictures > 1 ? 'small pictures' : 'a small picture'] : []), ...names]; return `${who} gets ${all.slice(0, -1).join(', ')} and ${all.at(-1)!}${looks === who ? `, then ${close}` : ''}.${looks === null || looks === who ? '' : ` ${looks} gets them, too, then ${close}.`}`; },
   /** The one line before the press. It says no less than `short` and the price. */
-  line: (who: string, what: readonly string[], ofWhat: string | null, pays: string | undefined) => `Sends ${[...what, ...(ofWhat ? [`pictures of ${ofWhat}, some close up`] : [])].reduce((all, one, at, { length }) => `${all}${at === length - 1 ? ' and ' : ', '}${one}`)} to ${who}.${pays ? ` ${pays}` : ''}`, ofFiles: (count: number, sent: number) => (sent < count ? `the first ${String(sent)} of your ${String(count)} photos` : count === 1 ? 'this photo' : `these ${String(count)} photos`), ofOpen: 'this photo', ofBoth: 'this photo and the added image', onPlan: 'It uses your Claude plan; past its limit it may cost money.',
+  line: (who: string, what: readonly string[], ofWhat: string | null, pays: string | undefined) => `Sends ${[...what, ...(ofWhat ? [`pictures of ${ofWhat} and of the result, some close up at full size`] : ['what was made of them'])].reduce((all, one, at, { length }) => `${all}${at === length - 1 ? ' and ' : ', '}${one}`)}${ofWhat ? ',' : ''} to ${who}.${pays ? ` ${pays}` : ''}`, ofFiles: (count: number, sent: number) => (sent < count ? `the first ${String(sent)} of your ${String(count)} photos` : count === 1 ? 'this photo' : `these ${String(count)} photos`), ofOpen: 'this photo', ofBoth: 'this photo and the added image', onPlan: 'It uses your Claude plan; past its limit it may cost money.',
   ...QUIET, three: 'These three first. Do they look right?', threeNothing: 'Nothing had to be done with the first three. Go on with the others?', threeBeside: (count: number) => `The first three are not changed. ${count === 1 ? 'One new file was' : `${String(count)} new files were`} made beside them. Go on with the others?`, rest: (count: number, looker: string | null) => `The other ${countNoun(count, 'file')} ${count === 1 ? 'is' : 'are'} done the same way, on this Mac. No extra cost.${looker ? ` ${looker} does not look at ${count === 1 ? 'it' : 'them'} close up.` : ''}`,
   onlyThree: (looker: string, others: number) => `${looker} looked at the first three only. Nobody has looked at the other ${others === 1 ? 'one' : String(others)}. Please look before you save.`, unseen: 'Nobody has looked at these close up. Please look before you save.', someSeen: 'Most of these nobody has looked at close up. Please look before you save.', threeSeen: 'Of so many files that is done with the first three only. Please look at the others yourself before you save.',
   marked: PROGRAM_BOX_COPY.marked.replace(/\.$/u, ', unless the photo gets another size.'), newSize: 'The whole photo has a new size, so the part you marked did not limit this.',
@@ -285,7 +287,13 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     send({ ...didOf(one, []), isEarly: true });
   };
   /** What was done, and what Keep would keep. */
-  const didOf = (one: Result, first: readonly string[]): Extract<AskFaceEvent, { readonly kind: 'did' }> => ({ kind: 'did', lines: [...first, ...one.lines, ...(hindered ? [hindered] : [])], doubts: one.doubts, keeps: keepsOf(one), ...(one.others?.length ? { others: one.others.length } : {}), ...(one.isUnfinished ? { isUnfinished: true } : {}), ...(one.lay ? {} : { fresh: freshOf(one) }) });
+  /** What a program asks the person to look at is a doubt at the new layer it speaks of. */
+  const looksOf = ({ draft, lines }: Result): ReturnType<typeof askedLooks> => {
+    if (!draft) return { lines, doubts: [] };
+    const { after, document: was } = draft, before = new Set(was.layers.map(({ id }) => id));
+    return askedLooks(lines, after.layers.flatMap(({ id, name }) => { const box = before.has(id) ? null : boxOfLayer(after, name); return box ? [{ name, box }] : []; }), after);
+  };
+  const didOf = (one: Result, first: readonly string[], looks = looksOf(one)): Extract<AskFaceEvent, { readonly kind: 'did' }> => ({ kind: 'did', lines: [...first, ...looks.lines, ...(hindered ? [hindered] : [])], doubts: [...one.doubts, ...looks.doubts], keeps: keepsOf(one), ...(one.others?.length ? { others: one.others.length } : {}), ...(one.isUnfinished ? { isUnfinished: true } : {}), ...(one.lay ? {} : { fresh: freshOf(one) }) });
   const tell = (one: Result, first: readonly string[]): void => {
     send(didOf(one, first));
     send({ kind: 'done', how: 'finished' });

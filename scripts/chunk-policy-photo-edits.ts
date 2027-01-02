@@ -178,6 +178,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/ask-face-lazy/AskStagePicture.tsx',
     'src/ui/canvas/ask-face-lazy/changedPlace.ts',
     'src/ui/canvas/ask-face-lazy/draftLook.ts',
+    'src/ui/canvas/ask-face-lazy/askedLooks.ts',
     'src/ui/canvas/ask-face-lazy/oneAsk.ts',
     'src/ui/canvas/ask-face-lazy/useArrival.ts',
     'src/ui/canvas/ask-face-lazy/SheetOpened.tsx',

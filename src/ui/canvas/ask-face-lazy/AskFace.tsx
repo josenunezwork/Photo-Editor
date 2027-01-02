@@ -80,7 +80,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
   /** The card stands there again, with why. */
   const anew = useRef<(why: string) => void>(() => undefined);
   const unsaid = useRef({ wish: '', onUnsaid }), wasGiven = useRef(false);
-  unsaid.current = { wish: phase === 'say' && !begun ? wish.trim() : '', onUnsaid };
+  unsaid.current = { wish: phase === 'say' && !begun || phase === 'ended' && !now.waits ? wish.trim() : '', onUnsaid };
   useLayoutEffect(() => {
     if (!begun) return undefined;
     let isHere = true;
@@ -88,7 +88,8 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
     queueMicrotask(() => { if (!isHere || run.current) return; run.current = begun.run; setBegunPays(begun.pays); setWish(begun.words); setFiles(begun.files); setOpens(null); setAbout(begun.files ? null : useEditorStore.getState().document?.id ?? null); begun.hears(event => { if (event.kind === 'card anew') anew.current(event.why); else hear.current(event); }); onBegun?.(); });
     return () => { isHere = false; };
   }, [begun, onBegun, send]);
-  const standsUnsaid = unsaid.current.wish;
+  /** What the next start offers when the app ends now: the words, until what came of them is kept or put away. */
+  const standsUnsaid = went === null ? begun?.words ?? wish.trim() : '';
   useEffect(() => { const timer = setTimeout(() => keepUnsentWords('bar', standsUnsaid), standsUnsaid === '' ? 0 : 250); return () => clearTimeout(timer); }, [standsUnsaid]);
   useEffect(() => () => keepUnsentWords('bar', ''), []);
   // A moment later: a bar that is only put up again at once has not gone.
@@ -214,12 +215,12 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
     </> : null}
     <section aria-label={COPY.name} className={`z-[9] flex flex-col gap-1.5 text-primary outline-none ${isSheet ? `${went === null ? 'absolute inset-x-0 top-0 bg-canvas px-16 pb-4 pt-5' : /* The sheet is gone and what lies under it is in use again: a card on it, and no band across. */ 'absolute bottom-6 left-1/2 w-[min(640px,calc(100%-48px))] -translate-x-1/2'}` : 'absolute -translate-x-1/2'}`} data-ask-draft-bar="true" data-ask-face={phase} data-ask-stage-bar={isSheet ? undefined : 'true'} data-automation-workspace-host="true" ref={root} tabIndex={-1}
       style={isSheet ? undefined : { bottom: 'var(--canvas-draft-bottom, 12px)', left: 'var(--canvas-draft-x, 50%)', width: 'var(--canvas-draft-width, calc(100% - 24px))' } as CSSProperties}>
-      {opens === 'sent' && phase === 'say' ? <div className={BESIDE}>
+      {opens === 'sent' && phase === 'say' ? <div className={BESIDE} data-ask-beside="true">
         {sends ? <Sent onPictures={setPictures} pictures={pictures || sends.needsPictures === true} sends={sends} wish={{ words: wish.trim(), files, pictures }} /> : null}
         {sends?.whichOne ? <p className={SMALL}>{sends.whichOne}</p> : null}
         {onOlder || canGoEarlier ? <p className={`${SMALL} flex flex-wrap gap-x-3 text-secondary`}>{onOlder ? <AskLink onPress={() => onOlder(wish.trim())}>{COPY.older}</AskLink> : null}{sends === null ? null : earlierLink}</p> : null}
       </div> : null}
-      {opens === 'details' && hasDetails ? <div className={BESIDE} data-ask-more="true">
+      {opens === 'details' && hasDetails ? <div className={BESIDE} data-ask-beside="true" data-ask-more="true">
         {details.map(words => <p className="text-[13px] leading-[18px] [overflow-wrap:anywhere]" key={words}>{words}</p>)}
         {live.text === '' ? null : <details className={`${SMALL} text-secondary`}><summary className="focus-ring w-fit cursor-pointer rounded hover:text-primary">{COPY.program}</summary><pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-inset p-2 font-mono text-[11px] [overflow-wrap:anywhere]">{live.text}</pre></details>}
         {isShown && earlierLink ? <p className={`${SMALL} text-secondary`}>{earlierLink}</p> : null}
@@ -267,7 +268,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
           {plan.files === undefined ? null : field(COPY.still, COPY.send, () => still(reply))}
         </> : null}
         {phase === 'asks' ? <><p className={LINE} role="status">{live.line}</p>{field(COPY.answer, COPY.send, () => still(reply))}</> : null}
-        {phase === 'ended' ? <div className="flex items-center gap-2"><p className={`${LINE} max-h-60 flex-1 overflow-y-auto`} role="status">{live.line}{COPY.paid(now) ? <span className={`numeric ${SMALL} block text-secondary`}>{COPY.paid(now)}</span> : null}{trouble ? <span className="block" role="alert">{trouble}</span> : null}</p>{now.waits ? <><button className={BUTTON_SECONDARY} onClick={back} type="button">{COPY.throwAway}</button>{bringButton}</> : <>{earlierButton}<button className={BUTTON_SECONDARY_LARGE} data-ask-face-first="true" onClick={back} type="button">{COPY.again}</button></>}</div> : null}
+        {phase === 'ended' ? <div className="flex items-center gap-2"><p className={`${LINE} max-h-60 flex-1 overflow-y-auto`} role="status">{live.line}{COPY.paid(now) ? <span className={`numeric ${SMALL} block text-secondary`}>{COPY.paid(now)}</span> : null}{trouble ? <span className="block" role="alert">{trouble}</span> : null}</p>{now.waits ? <><button className={BUTTON_SECONDARY} onClick={back} type="button">{COPY.throwAway}</button>{bringButton}</> : <>{earlierButton}<button className={BUTTON_SECONDARY_LARGE} data-ask-face-first="true" onClick={back} type="button">{COPY.again}</button><button aria-label={COPY.close} className={BUTTON_ICON} onClick={() => onClose(false)} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button></>}</div> : null}
         {isDone && closes && went === null ? <div className="flex items-center gap-2"><p className={`${LINE} flex-1`} role="alert">{[COPY.notKept({ kept: stillKept(kept, now.keeps ?? []), left: (now.keeps ?? []).filter(key => key === null || !left.has(key)).length }), closes === 'bar' ? null : COPY.lostForEarlier, trouble].filter(Boolean).join(' ')}</p><button className={BUTTON_SECONDARY} onClick={closes === 'bar' ? throwAway : toEarlier} type="button">{closes === 'bar' ? COPY.throwAway : COPY.throwAwayForEarlier}</button><button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => setCloses(null)} type="button">{COPY.back}</button></div> : null}
         {went !== null ? <WentLine className={LINE} onClose={() => onClose(true)} projectId={(files?.[0] && photoOfProject(files[0])?.home.projectId) ?? ''} words={went} /> : null}
         {isShown ? <>
