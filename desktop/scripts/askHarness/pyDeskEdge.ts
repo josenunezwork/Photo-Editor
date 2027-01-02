@@ -6,8 +6,8 @@ import type { EdgeHost } from './fineEdge/edgeHost';
 import { finerEdge, stillSaid, type Patience } from './fineEdge/finerEdge';
 import { asPicture, isMaskOf, maskIn } from './pyDeskPictures';
 
-/** So long a desk waits for room in memory, for all its photos together. Another program that holds a large model mostly lets go of it within a minute. */
-const WAITS_MS = 600_000;
+/** So long a desk waits for room in memory, for all its photos together. An idle model of another app stays resident for minutes, so a set waits briefly for one that is leaving and otherwise uses the mask's own edge. */
+const WAITS_MS = 15_000;
 
 /** `own`: a program drew the mask itself. `said`: what speaks against it. `settled`: two cut-out models, or one and the light in them, had their say on its openings. `waits`: of a set, whose edges are all to be of one hand. */
 export function edgeTool(host?: EdgeHost, patience: Patience = { left: WAITS_MS }): NamedTool {
