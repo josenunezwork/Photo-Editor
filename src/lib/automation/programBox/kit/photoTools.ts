@@ -110,8 +110,10 @@ function seenAt(photo: Picture, at: readonly number[]): number[] {
 /** It was cut out of a picture of that size and place: its pixels have a spot there. */
 const liesOn = (one: unknown, { height, left = 0, top = 0, width }: Picture): boolean => typeof one === 'object' && one !== null && 'data' in one && ((its: Picture) => its.left >= left && its.top >= top && its.left + its.width <= left + width && its.top + its.height <= top + height && (its.width < width || its.height < height || hasClear(its)))(one as Picture);
 
+/** Nobody listens, so what would be told is not even worked out. */
+const silent = (): void => undefined;
 /** `awaited` tells who forgot to wait; `tell` prints a line that the program did not ask for. */
-export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: string) => Promise<T>, tell: (line: string) => void = () => undefined, /** Under front 4: what the app never saw, a find or a mask, stays in a drawn picture all the same. */ laysBack = false): Record<string, unknown> {
+export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: string) => Promise<T>, tell: (line: string) => void = silent, /** Under front 4: what the app never saw, a find or a mask, stays in a drawn picture all the same. */ laysBack = false): Record<string, unknown> {
   const failed = ({ refused }: ToolGiven['header']): void => { if (typeof refused === 'string') throw new Error(refused); };
   async function cutOut(photo: Picture, words: string, box: unknown, how: { rough: true }): Promise<Mask>;
   async function cutOut(photo: Picture, words: string, box: unknown, how?: { rough?: boolean }): Promise<CutThing | Mask>;
@@ -194,7 +196,7 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
   const clearTelling = (photo: Picture, what: unknown, how?: { keep?: unknown }): Picture | Promise<Picture> => {
     isDoubted = false;
     // Where only a drawn picture helps, another try with a wider mark is no advice.
-    const telling = (made: Picture): Picture => { if (!isDoubted) for (const line of patchesTold(photo, made)) tell(`clear: ${line}. Look there at full size; marked once more in the photo as it was, wider and with its whole shadow, it comes out cleaner.`); return made; }, made = clear(photo, what, how);
+    const telling = (made: Picture): Picture => { if (!isDoubted && tell !== silent) for (const line of patchesTold(photo, made)) tell(`clear: ${line}. Look there at full size; marked once more in the photo as it was, wider and with its whole shadow, it comes out cleaner.`); return made; }, made = clear(photo, what, how);
     return made instanceof Promise ? awaited(made.then(telling), 'clear') : telling(made);
   };
   return { seen, clear: clearTelling, cutOut: (photo: Picture, words: string, box: unknown, how?: { rough?: boolean }) => awaited(cutOut(photo, words, box, how), 'cutOut'), imagine: (photo: Picture, words: string, how?: { at?: unknown; keep?: unknown; see?: unknown }) => awaited(imagine(photo, words, how), 'imagine') };

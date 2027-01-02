@@ -38,12 +38,20 @@ it('asks no model where the Mac has no memory to spare for it', async () => {
   expect(await answer({ ...drawer, draw: (of) => Promise.resolve(of) }, () => Promise.resolve({ level: 'normal', freeBytes: 1.8 * GB }))).toBeNull();
 });
 
-/** Each row of the place goes on with what is seen of that row, from its left end on: boards, joints and grain. */
+/** Each row of the place goes on from both ends with what is seen of that row, mirrored, the one fading into the other: boards, joints and grain, and no cut. */
 const rows: PlaceDrawer['draw'] = (of) => {
-  const out = of.slice(), pixel = (at: number): Uint8ClampedArray => of.subarray(at, at + 4);
+  const out = of.slice();
   for (let y = 0; y < VIEW_SIZE; y += 1) {
-    const all = Array.from({ length: VIEW_SIZE }, (_, x) => (y * VIEW_SIZE + x) * 4), seen = all.filter((at) => of[at + 3]);
-    all.filter((at) => !of[at + 3]).forEach((at, n) => { if (seen.length) out.set(pixel(seen[n % seen.length]!), at); });
+    const isSeen = (x: number): boolean => x >= 0 && x < VIEW_SIZE && of[(y * VIEW_SIZE + x) * 4 + 3]! > 0, pixel = (x: number): Uint8ClampedArray => of.subarray((y * VIEW_SIZE + x) * 4, (y * VIEW_SIZE + x) * 4 + 4);
+    for (let x = 0; x < VIEW_SIZE; x += 1) {
+      if (isSeen(x)) continue;
+      let left = x, right = x;
+      while (left >= 0 && !isSeen(left)) left -= 1;
+      while (right < VIEW_SIZE && !isSeen(right)) right += 1;
+      const before = 2 * left - x + 1, behind = 2 * right - x - 1, sides = [[left, before, right - x], [right, behind, x - left]].filter(([rim]) => isSeen(rim!)).map(([rim, far, part]) => ({ of: pixel(isSeen(far!) ? far! : rim!), part: part! }));
+      const all = sides.reduce((sum, { part }) => sum + part, 0);
+      if (all) out.set([0, 1, 2, 3].map((c) => sides.reduce((sum, side) => sum + side.of[c]! * side.part, 0) / all), (y * VIEW_SIZE + x) * 4);
+    }
   }
   return Promise.resolve(out);
 };
@@ -74,7 +82,8 @@ print((made[~near] == hidden[~near]).all(), made[joints][:, 1].mean() < 70, 110 
 it.runIf(canTestDesk())('is asked by cg.clear where the first way shows on uneven ground, and never on plain ground, whatever the mask is like', async () => {
   const at = realpathSync(mkdtempSync(join(tmpdir(), 'py-draw-'))), bowl = resolve(import.meta.dirname, '../../../src/ui/hub/samples/sample-product-bowl.jpg');
   let asked = 0;
-  const more = { clear: clearTool({ isHere: () => false, draw: no }), draw: drawTool({ isHere: () => true, draw: (of, signal) => { asked += 1; return rows(of, signal); } }, room), judge: judgeTool };
+  // Both tools ask one and the same model whether it is here. The chain of the app gets nothing out of it here, so each view that it draws was asked for by cg.
+  const more = { clear: clearTool({ isHere: () => true, draw: no }), draw: drawTool({ isHere: () => true, draw: (of, signal) => { asked += 1; return rows(of, signal); } }, room), judge: judgeTool };
   const desk = await openPyDesk({ folder: at, photos: [bowl], tools: { name: 'played', find: no, cutout: no, more, close: () => undefined } });
   const print = async (code: string): Promise<unknown> => { const { printed, why } = await desk.run(code); expect(why).toBeNull(); return JSON.parse(printed.trim().split('\n').at(-1)!); };
   try {

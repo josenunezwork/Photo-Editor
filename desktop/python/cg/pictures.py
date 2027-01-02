@@ -171,6 +171,10 @@ class Unreadable(WrongCall):
         self.why = why
 
 
+class NoPicture(Unreadable):
+    """A layered file whose layers can be opened, and that holds no finished picture of them."""
+
+
 def _closed(path, error):
     """What of the file it was that it did not open. An error of the disk or a full memory is none of the file's."""
     if isinstance(error, (MemoryError, WrongCall)) or getattr(error, 'errno', None):
@@ -190,7 +194,7 @@ def read_picture(path, is_told=True):
         if path.lower().endswith(LAYERED):
             img = finished_picture(Path(path).read_bytes(), is_told and os.path.basename(path))
             if img is None:
-                raise Unreadable(path, f'holds no finished picture of its layers as they are now; cg.layered({os.path.basename(path)!r}) opens its layers')
+                raise NoPicture(path, f'holds no finished picture of its layers as they are now; cg.layered({os.path.basename(path)!r}) opens its layers')
             return img
         # By its name PIL maps a plain gray TIFF into memory and turns it upright twice.
         with io.open(path, 'rb') as file, Image.open(file) as image:

@@ -7,6 +7,7 @@ import { namesOf } from '@/lib/automation/programBox/manyNames';
 import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 
 import { inside } from '../../../scripts/catalogue/storage';
+import { LAYERED_FILE } from '../pydesk/layeredFile';
 import type { Told } from './askHands';
 import { Sentence } from './askWords';
 
@@ -27,7 +28,7 @@ export function photosIn(full: string, most = MOST_PHOTOS, tooMany = 'Put fewer 
   const lying = readdirSync(full, { withFileTypes: true }).filter(({ name }) => !name.startsWith('.')), passed = lying.filter((entry) => !entry.isFile() && photo.test(entry.name)).map(({ name }) => name), all = lying.filter((entry) => entry.isFile()).map(({ name }) => name).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })), names = all.filter((name) => photo.test(name));
   if (!names.length) throw new Sentence(`There is no photo in ${full}. It takes ${said.replace(/ \w+$/u, '').replace(' or ', ' and ')}.`);
   const logos = names.filter((name) => beside?.test(name)).length;
-  for (const [many, what] of [[names.length - logos, 'photos'], [logos, 'drawings']] as const) if (many > most) throw new Sentence(`There are ${many.toString()} ${what} in ${full}, and this takes ${most.toString()} at most. ${tooMany}`);
+  for (const [many, what] of [[names.length - logos, names.some((name) => LAYERED_FILE.test(name)) ? 'photos and layered files' : 'photos'], [logos, 'drawings']] as const) if (many > most) throw new Sentence(`There are ${many.toString()} ${what} in ${full}, and this takes ${most.toString()} at most. ${tooMany}`);
   return { folder: full, names, left: all.filter((name) => !photo.test(name)), isWhole: true, ...(passed.length ? { passed } : {}) };
 }
 export function tellPassed({ passed = [] }: Given, { say }: Pick<Told, 'say'>): void { if (passed.length) say(`Left out, because ${passed.length === 1 ? 'it is a folder or a link and no photo' : 'they are folders or links and no photos'}: ${namesOf(passed, 5)}.`); }

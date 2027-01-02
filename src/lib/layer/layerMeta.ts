@@ -217,7 +217,7 @@ export function layerRowMetaText(
         parts.push(opacityPercent(layer.opacity));
       }
 
-      if (layer.blendMode !== 'normal') {
+      if (layer.blendMode !== 'normal' && layer.blendMode !== 'legacy-normal') {
         parts.push(getBlendModeDefinition(layer.blendMode).label);
       }
     } else {

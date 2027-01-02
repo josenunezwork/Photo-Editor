@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { ASK_COPY } from './askCopy';
+import { handOnPress } from './askPress';
 import type { AskKeepControl } from './useAskKeep';
 
 /** How long words sent over an edit may wait for that edit to become the photo. */
@@ -19,7 +20,7 @@ export function useAskWordsAfterKeep(words: string, ready: boolean, submit: () =
     if (words !== next.words || Date.now() - next.at > AFTER_KEEP_MS) { waiting.current = null; return; }
     if (!ready) return;
     waiting.current = null;
-    submit();
+    handOnPress(next.at, submit);
   });
   return {
     waits: (): boolean => waiting.current !== null,

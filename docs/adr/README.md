@@ -21,6 +21,20 @@ Eight records left the repo on 25 December 2026, because a later one replaced th
 still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files as they were, and
 `git show b97b12a577:<path>` shows one.
 
+## Start with these
+
+| Question | Record |
+|---|---|
+| How does the app use AI, and where? | [0101](0101-ask-only-ai-surface.md) |
+| When does a change reach the photo? | [0106](0106-drafts-preview-keep-applies.md), [0107](0107-engine-result-is-keepable-on-arrival.md) |
+| Which image service makes paid pictures? | [0181](0181-paid-image-generation-default.md) |
+| How does a browser use a person's own key? | [0046](0046-byo-key-browser-provider-transport.md) |
+| How are colors kept right on the way out? | [0017](0017-color-managed-output.md) |
+| Why are some files so large? | [0068](0068-deliberate-largeness.md) |
+| When are the full checks run? | [0219](0219-draft-adr-land-first-verify-on-main.md) |
+
+A record that says "draft" in its name or status keeps that status until somebody accepts it.
+
 ## Records
 
 | # | Decision |
@@ -667,3 +681,5 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2349 | [The Python desk cuts out with the app's stronger model, settles by code what only one of two models saw, and says what it was made without](2349-the-python-desk-cuts-out-with-the-app-s-stronger-model.md) |
 | 2350 | [Draft: Ask for many photos is one sheet](2350-draft-ask-for-many-photos-is-one-sheet.md) |
 | 2351 | [Draft: Ask for one photo is a stage](2351-draft-ask-for-one-photo-is-a-stage.md) |
+| 2352 | [Draft ADR — Layered files that a person gives go into the Python desk](2352-draft-adr-layered-files-that-a-person-gives-go-into-the.md) |
+| 2353 | [Draft ADR — Gemini Helium (low) takes Sonnet’s place on Ask’s ladder](2353-draft-adr-gemini-helium-low-takes-sonnet-s-place-on-ask-s.md) |

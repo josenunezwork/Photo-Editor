@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { openPyDesk } from '../pydesk/pyDesk';
-import { deskTools } from './pyDeskTools';
+import { trialTools } from './pyDeskTools';
 
 const SAMPLES = resolve(import.meta.dirname, '../../../src/ui/hub/samples'), PHOTOS = ['product-backpack', 'product-mug', 'photo-dog'].map((name) => `sample-${name}.jpg`);
 const at = realpathSync(mkdtempSync(join(tmpdir(), 'py-desk-rims-')));
@@ -39,7 +39,7 @@ def measured(name):
     cut = cg.cutout(img)
     mask, spot = cut.mask, cg.edges.around(cut.mask)
     part = lambda one: one[spot]
-    said = {'photo': name, 'soft': cut.is_soft, 'before': [], 'after': [], 'inside': True}
+    said = {'photo': name, 'soft': cut.is_soft, 'drawn': cut.is_drawn, 'before': [], 'after': [], 'inside': True}
     for new in ((0, 0, 0), (255, 255, 255), (255, 0, 204)):
         ground = np.full_like(img, 255); ground[..., :3] = new
         by_hand = np.rint(img * mask[..., None] + ground * (1 - mask[..., None])).astype(np.uint8)
@@ -62,7 +62,7 @@ def measured(name):
     return said
 `;
 
-const desk = await openPyDesk({ folder: join(at, 'request'), photos: PHOTOS.map((name) => join(SAMPLES, name)), tools: deskTools(join(at, 'cuts')) });
+const desk = await openPyDesk({ folder: join(at, 'request'), photos: PHOTOS.map((name) => join(SAMPLES, name)), tools: trialTools(join(at, 'cuts')) });
 try {
   await desk.run(MEASURE);
   for (const name of PHOTOS) {

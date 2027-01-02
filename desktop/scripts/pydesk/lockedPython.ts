@@ -1,8 +1,9 @@
 /** How the desk's Python is started: inside the lock of desktop/python/lock.sb, by real paths, and with nothing of the app's own environment. */
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 /** The files of the packaged app, where this runs in one: they lie beside each other, wherever the app was put. */
 function appFiles(): string | null {
@@ -22,6 +23,13 @@ export function deskCode(): string {
 export function deskEnv(): string {
   const app = appFiles(), code = deskCode();
   return app ? join(app, 'python') : join(homedir(), readFileSync(join(code, 'place.txt'), 'utf8').trim(), createHash('sha256').update(readFileSync(join(code, 'pinned.json'))).digest('hex').slice(0, 16));
+}
+/** Two prints: of our own Python files, the same in the app and in the working copy it was made from, and of all that lies under them. The place of that is named by its print; in the app the file that says it is whole holds it (packDeskPython.mjs). */
+export async function deskPrints(env = deskEnv()): Promise<{ readonly cg: string; readonly python: string }> {
+  const code = deskCode(), names = (await readdir(code, { recursive: true })).filter((one) => one.endsWith('.py') && !/(?:^|\/)(?:tests\/|test_)/u.test(one)).sort(), made = createHash('sha256');
+  const files = await Promise.all(names.map((name) => readFile(join(code, name))));
+  for (const [n, file] of files.entries()) made.update(`${names[n]!} ${file.length}\n`).update(file);
+  return { cg: made.digest('hex').slice(0, 16), python: (await readFile(join(env, 'desk-is-ready'), 'utf8')).trim() || basename(env) };
 }
 /** For a person, where the Python is not whole: what Python and macOS say of that themselves is for developers. */
 export const damagedDesk = (): string => (appFiles() ? 'A part of Creative Gates is missing or damaged, so no program can run here: install the app again.' : `A part of the desk's Python is missing or damaged: remove ${deskEnv()} and run sh "${join(deskCode(), 'setup.sh')}".`);

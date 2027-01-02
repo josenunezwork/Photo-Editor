@@ -7,7 +7,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { canTestDesk } from '../pydesk/lockedPython';
 import { openPyDesk, type CellResult, type PyDesk } from '../pydesk/pyDesk';
+import { thisMac } from './fineEdge/edgeHost';
 import { deskBoxes } from './pyDeskBoxes';
+import { edgeTool } from './pyDeskEdge';
 import { layeredTools } from './pyDeskLayered';
 import { lettersInBox } from './pyDeskLetters';
 import { inRounds } from './pyDeskRounds';
@@ -56,7 +58,7 @@ describe.runIf(canTestDesk())('a layered file that is there', () => {
     const letters = lettersInBox(), boxes = deskBoxes(2), rounds = inRounds(), no = (): Promise<never> => Promise.reject(new Error('Not asked here.'));
     desk = await openPyDesk({
       folder: at, photos: ['mug', 'bowl'].map((name) => join(SAMPLES, `sample-product-${name}.jpg`)),
-      tools: { name: 'cards', find: no, cutout: no, more: { ...moreTools(letters), ...setTools({ know: knowBy(standsOut), close: () => undefined }, rounds), ...layeredTools(boxes, rounds) }, close: () => { letters.close(); boxes.close(); } },
+      tools: { name: 'cards', find: no, cutout: no, more: { ...moreTools(letters), ...setTools({ know: knowBy(standsOut), close: () => undefined }, rounds), ...layeredTools(boxes, rounds), edge: edgeTool({ ...thisMac, lacks: () => 'networks' }) }, close: () => { letters.close(); boxes.close(); } },
     });
     await run(BEGIN);
     for (const [name, bytes] of Object.entries(asPhotoshopHasIt(readFileSync(join(at, 'work', 'card.psd'))))) writeFileSync(join(at, 'given', name), bytes);
@@ -92,6 +94,17 @@ say(clear=now[:6, :6, 3].max(), color=now[now[..., 3] == 255].mean(0).tolist(), 
     expect(said.hidden.sort()).toEqual(['Badge', 'Plate']);
     expect([said.title, said.shown]).toEqual([[40, 310], [240, 233, 222, 255]]);
     expect(said.same.every(Boolean)).toBe(true);
+  });
+
+  it('reaches each of two groups of one name by a number, hides one of them and moves the other', async () => {
+    const said = await facts<{ names: string[]; hidden: string[]; places: number[][] }>(`
+two = cg.doc(360, 440); two.add(ground, 'Ground')
+for n in range(2): two.group([two.add(plate, f'Part {n}', at=(20 + 150 * n, 20))], 'Box')
+two.save('twins.psd')
+twins = cg.layered('twins.psd').set({'Box 1': None}).move('Box 2', at=(40, 60))
+say(names=[(one.name, one.group) for one in twins.layers], hidden=[one.name for one in twins.layers if one.hidden], places=[one.place[:2] for one in twins.layers if one.kind == 'group'])`);
+    expect(said.names).toEqual([['Box 1', null], ['Part 1', 'Box 1'], ['Box 2', null], ['Part 0', 'Box 2'], ['Ground', null]]);
+    expect([said.hidden, said.places]).toEqual([['Box 1', 'Part 1'], [[170, 20], [40, 60]]]);
   });
 
   it('says what is to be looked at in a photo also where it went into a card or into the rows of a list', async () => {

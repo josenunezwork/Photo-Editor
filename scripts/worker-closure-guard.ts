@@ -139,7 +139,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-30: raised from 45 kB, decided by the lead; a cut works only where its rim is, two to five times faster with the same bytes (51.85 kB measured).
   // 2026-12-31: raised from 53 kB, decided by the lead; the same mend of the cut-out, which took wrong cut-outs called good from 5 of 9 to 0 on a folder of shop photos (54.54 kB measured).
   // 2027-01-01: raised from 56 kB, decided by the lead; the cut-out knows hair, wire, pieces that hang free and the pale middle of a plate from the ground behind a ring (61.84 kB measured).
-  'worker-lazy/cutOut.worker': 62 * KB,
+  // 2027-01-01: raised from 62 kB, decided by the lead; a cut-out names the place where its outline wavers, and what it says of its rim can be taken back once a finer edge is drawn (62.05 kB measured on the joined build).
+  'worker-lazy/cutOut.worker': 63 * KB,
   // 2026-12-29: new; Ask cuts out and measures the photos of a set here, several at once (83.67 kB measured). It loads with the first set, never at the start.
   // 2026-12-30: raised from 87 kB; the same quicker outline is in here, too (88.19 kB measured).
   // 2026-12-30: raised from 90 kB, decided by the lead; a cut works only where its rim is, two to five times faster with the same bytes (96.13 kB measured).

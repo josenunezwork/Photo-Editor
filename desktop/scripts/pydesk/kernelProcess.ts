@@ -8,13 +8,13 @@ import { isRecord, messageReader, oneLine, plainText, writtenMessage, type Block
 import { damagedDesk, lockedPython } from './lockedPython';
 
 export interface CellLimits { /** Of the cell's own work: while the app works for it the clock stands still. */ readonly ms: number; readonly mb: number }
-interface Shown { readonly width: number; readonly height: number }
+export interface Shown { readonly width: number; readonly height: number }
 export interface PictureTold extends Shown { /** The cell's word for it, to be held against the pixels. */ readonly print: string }
 export interface KernelCall { readonly tool: string; readonly args: unknown; readonly pictures: readonly PictureTold[]; /** Has the pixels sent up, once. */ readonly pixels: () => Promise<readonly Block[]> }
 export type KernelAnswer = { readonly ok: true; readonly value: unknown; readonly blocks: readonly Uint8Array[] } | { readonly ok: false; readonly why: string };
 export interface CellView extends Shown { readonly at: readonly number[]; readonly scale: number; readonly jpeg: Block }
-/** What a stage left in memory: every name with what it is, and a small picture of the last one that can be seen. */
-export interface StageLeft { readonly names: readonly (readonly [name: string, what: string])[]; readonly seen: (Shown & { readonly name: string; readonly isMask: boolean; readonly jpeg: Block }) | null }
+/** What a stage left in memory: every name with what it is, and a small picture of the last one that can be seen. `large`: the same one for the person's screen. */
+export interface StageLeft { readonly names: readonly (readonly [name: string, what: string])[]; readonly seen: (Shown & { readonly name: string; readonly isMask: boolean; readonly jpeg: Block; readonly large?: Block }) | null }
 /** What a tool of cg found wrong in its own work (desktop/python/cg/selfcheck.py). `certain`: false where the program may have meant it so. */
 export interface OwnFault { readonly tool: string; readonly line: number | null; readonly check: string; readonly why: string; readonly at: readonly [number, number, number, number] | null; readonly numbers: Readonly<Record<string, number>>; readonly certain: boolean }
 /** Held against the finished pictures: whether the step's work went `on` into one of them, and which. */
@@ -28,6 +28,8 @@ export interface CellEnd {
   readonly views: readonly CellView[];
   /** Its own work, without that of the app. */
   readonly ms: number;
+  /** The most memory that its process was seen to hold while it ran, in MB, as `limits.mb` counts it: what a cell before it took may still be in it. Null where it was over before anybody looked. */
+  readonly peakMb: number | null;
   readonly goals: readonly string[] | null;
   readonly asked: string | null;
   /** What whoever wrote the cell wants to see before it goes on. */
@@ -45,8 +47,8 @@ export interface CellEnd {
 }
 export interface Kernel {
   readonly isOver: () => boolean;
-  /** One cell at a time. `once`: a stage that nobody goes back to. */
-  readonly run: (cell: number, code: string, limits: CellLimits, serve: (call: KernelCall, signal: AbortSignal) => Promise<KernelAnswer>, isStage?: boolean | 'once') => Promise<CellEnd>;
+  /** One cell at a time. `once`: a stage that nobody goes back to. `largeFor`: the size of a stage's picture that is wanted `large`, too. */
+  readonly run: (cell: number, code: string, limits: CellLimits, serve: (call: KernelCall, signal: AbortSignal) => Promise<KernelAnswer>, isStage?: boolean | 'once', largeFor?: Shown) => Promise<CellEnd>;
   /** To the memory as it was before that stage. False where it cannot be said for sure: then the cells before it have to run in a new process. */
   readonly goBack: (cell: number) => Promise<boolean>;
   /** After a cell that stopped: what the sets of the program had finished before. Null where there is nothing, or the process is gone; `lost` is the code of the error where it could not be saved. */
@@ -71,9 +73,9 @@ function viewOf({ at, height, scale, width }: Message, [jpeg]: readonly Block[])
   if (!jpeg || jpeg.length > MOST_JPEG || !isCount(width) || !isCount(height) || typeof scale !== 'number' || !Array.isArray(at) || at.length !== 4 || !at.every((one): one is number => Number.isSafeInteger(one))) throw new Error('A view cannot be read.');
   return { width, height, at, scale, jpeg };
 }
-function leftOf({ height, isMask, name, names, width }: Message, [jpeg]: readonly Block[]): StageLeft {
+function leftOf({ height, isMask, name, names, width }: Message, [jpeg, large]: readonly Block[]): StageLeft {
   const all = Array.isArray(names) ? names.filter((one): one is [string, string] => Array.isArray(one) && one.length === 2 && one.every(isText)).slice(0, MOST_NAMES).map(([called, what]) => [oneLine(called, 80), oneLine(what, 200)] as const) : [];
-  return { names: all, seen: jpeg && jpeg.length <= MOST_JPEG && isCount(width) && isCount(height) && isText(name) ? { name: oneLine(name, 80), isMask: isMask === true, width, height, jpeg } : null };
+  return { names: all, seen: jpeg && jpeg.length <= MOST_JPEG && isCount(width) && isCount(height) && isText(name) ? { name: oneLine(name, 80), isMask: isMask === true, width, height, jpeg, ...(large ? { large } : {}) } : null };
 }
 function finishedOf(value: unknown): CellEnd['finished'] {
   if (!isRecord(value) || !Array.isArray(value.files)) return null;
@@ -142,15 +144,18 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
   // It may end while something is written to it; `close` says so.
   child.stdin.on('error', () => undefined);
   const tell = (message: Message, blocks?: readonly Uint8Array[]): void => { for (const part of writtenMessage(message, blocks)) child.stdin.write(part); };
-  let most = Infinity, isLooking = false, ticks = 0, stopCell: ((why: Stopped) => void) | null = null;
+  let most = Infinity, peak = 0, isLooking = false, ticks = 0, stopCell: ((why: Stopped) => void) | null = null;
   // Also between two cells, where a thread may go on, though not as often: the app may wait there for minutes.
   const looks = setInterval(() => {
     ticks += 1;
     const isFourth = ticks % 4 === 0;
     if (isLooking || (!stopCell && !isFourth)) return;
     isLooking = true;
+    const looksAt = stopCell;
     void Promise.all([memoryOf(child.pid!, isFourth, counting.signal), roomAt(folder)]).then(([mb, now]) => {
       isLooking = false;
+      // A look that began before this cell saw what the one before it took.
+      if (mb !== null && looksAt === stopCell) peak = Math.max(peak, mb);
       if (mb !== null && mb > most) (stopCell ?? halt)('memory'); else if (room !== null && now !== null && takesLastRoom(room, now)) (stopCell ?? halt)('disk');
     });
   }, LOOK_MS);
@@ -182,15 +187,15 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
       hear = (message) => { if (message.is === 'rest') end(isText(message.lost) ? { lost: message.lost } : finishedOf(message)); };
       tell({ is: 'rest' });
     }),
-    run: (cell, code, limits, serve, isStage = false) => new Promise((done) => {
+    run: (cell, code, limits, serve, isStage = false, largeFor = undefined) => new Promise((done) => {
       const views: CellView[] = [], serving = new AbortController();
       let left: StageLeft | null = null, printed = '', stopped: Stopped = 'crash', sent: ((blocks: readonly Block[]) => void) | null = null, isServing = false;
       const stop = (why: Stopped): void => { stopped = why; void kill(); }, clock = workClock(limits.ms, () => { stop('time'); });
-      most = limits.mb; stopCell = stop;
+      most = limits.mb; peak = 0; stopCell = stop;
       const end = (of: Pick<CellEnd, 'stopped' | 'why'> & Partial<CellEnd>): void => {
         const ms = clock.rest();
         awaited = 0; stopCell = null; hear = null; leave = null; serving.abort();
-        done({ printed, views, ms, goals: null, asked: null, look: null, finished: null, opened: [], steps: [], stepsEnd: [], left, ...of });
+        done({ printed, views, ms, peakMb: peak ? Math.round(peak) : null, goals: null, asked: null, look: null, finished: null, opened: [], steps: [], stepsEnd: [], left, ...of });
       };
       leave = () => {
         const over = { time: `The cell ran over its ${limits.ms / 1000} seconds and was stopped.`, memory: `The cell took more than its ${limits.mb} MB of memory and was stopped.`, disk: 'The program filled the disk until this Mac had almost no room left, so it was stopped, and what it had written is gone. Let it save less, or make room.', crash: reason() };
@@ -229,7 +234,7 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
         else throw new Error('The Python said something unknown.');
       };
       if (isOver) { leave(); return; }
-      tell({ is: 'cell', cell, code, ms: limits.ms, ...(isStage ? { stage: true, once: isStage === 'once' } : {}) });
+      tell({ is: 'cell', cell, code, ms: limits.ms, ...(isStage ? { stage: true, once: isStage === 'once', ...(largeFor ? { whole: [largeFor.width, largeFor.height] } : {}) } : {}) });
       clock.goOn();
     }),
   };

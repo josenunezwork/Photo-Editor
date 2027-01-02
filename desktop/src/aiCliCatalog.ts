@@ -575,7 +575,7 @@ function versionParts(version: string): number[] {
   return (/^\d+(?:\.\d+)*/u.exec(version)?.[0] ?? '').split('.').filter(Boolean).map(Number);
 }
 
-function newerThan(a: string, b: string): boolean {
+export function newerThan(a: string, b: string): boolean {
   const x = versionParts(a);
   const y = versionParts(b);
   for (let i = 0; i < Math.max(x.length, y.length); i += 1) {

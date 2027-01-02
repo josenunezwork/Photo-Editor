@@ -149,6 +149,8 @@ stain has no number, click the stain itself. For anything else, choose the brush
 
 ## When Ask cannot do it
 
+In the browser, Ask says no before sending, spending or changing anything when a wish needs a vision model only the Mac app has at the needed quality — cutting out an opaque photo cleanly, finding a thing by its name, or taking something away and filling it — or a multi-step layout, text or list road the browser does not have yet. Edits on a transparent cutout or on an area you marked by hand need no model and are never refused. For an opaque cut-out, Ask also offers **Use Simpler Cut-Out** as a second choice on browsers that support WebAssembly, noting that edges can be rougher and how large the one-time download is when the model is not cached yet. If part of your wish works without a model, Ask offers that part as one button. Your words stay in the box with **Copy Wish** and **Edit by Hand**; on a Mac browser, **Get the Mac App** opens the [Mac app setup guide](../../desktop/README.md#build-and-run-locally) in a new tab (on Windows, Linux or a phone, Ask notes that the Mac app needs an Apple chip and macOS 15 or later).
+
 Ask tells you when it cannot do something, and does not do something else instead. It then offers one of these:
 
 - **A tool**, such as Straighten, Healing Brush or Place as Layer: you do this step by hand. Sizes, angles

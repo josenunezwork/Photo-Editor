@@ -10,7 +10,7 @@ import { loadModelFiles } from '@/ui/canvas/segmentation-lazy/promptSegmentation
 import { lacksDesk } from '../../pydesk/lockedPython';
 import { buildHelper } from './buildHelper';
 import { writeWeights } from './buildNetwork';
-import { drawIn, lacksRoom, NEEDS, suits, thisMac } from './edgeHost';
+import { lacksRoom, NEEDS, suits, thisMac, tryIn } from './edgeHost';
 import { areEdgeNetworksSound, areWeightsSound, EDGE_NETWORK_NAMES, EDGE_NETWORKS, EDGE_SOURCES, edgeFolder, helperIn, readyIn, sumOf, weightsIn, writeRecord, type EdgeNetworkName } from './edgeNetworks';
 
 const MB = (bytes: number): string => `${Math.round(bytes / 1_000_000).toString()} MB`;
@@ -72,15 +72,14 @@ function makeReady(folder: string, name: EdgeNetworkName, file: Uint8Array | str
   rmSync(made, { recursive: true });
 }
 
-/** Both are asked once, through all that a cut-out goes through. The system sets up its graphics chip for a network at the first call, for up to half a minute, and no wish has to wait for that. */
+/** Both are asked once, as for a cut-out. The system sets up its graphics chip for a network at the first call, for up to half a minute, and no wish has to wait for that. */
 async function tryOut(folder: string, say: (line: string) => void): Promise<void> {
-  const signal = new AbortController().signal, side = 256, photo = { width: side, height: side, data: new Uint8ClampedArray(side * side * 4) }, mask = new Uint8Array(side * side);
-  for (let p = 0; p < mask.length; p += 1) { const isIn = Math.hypot(p % side - side / 2, Math.floor(p / side) - side / 2) < side / 4; photo.data.set(isIn ? [200, 40, 30, 255] : [40, 160, 60, 255], p * 4); mask[p] = isIn ? 255 : 0; }
-  const lacks = await lacksRoom(mask.length, thisMac, signal);
-  if (lacks) { say(`They were not tried now, for ${lacks === 'busy' ? 'another large model is in memory' : 'there is too little free memory'}.`); return; }
-  const drawn = await drawIn(folder, photo, mask, signal).catch((error: unknown) => { throw new Error(`The networks do not run on this Mac: ${error instanceof Error ? error.message : String(error)}`); });
-  if (!drawn) throw new Error('The networks run on this Mac, but what they see is wrong.');
-  say('Both networks were asked once, and they answered.');
+  const lacks = await lacksRoom(0, thisMac);
+  if (lacks) { say(`They were not tried now, for ${lacks === 'busy' ? 'another large model is in memory' : 'there is too little free memory'}. Run this again later to try them.`); return; }
+  const { isDrawn, wrong } = await tryIn(folder, new AbortController().signal).catch((error: unknown) => { throw new Error(`The networks do not run on this Mac: ${error instanceof Error ? error.message : String(error)}`); });
+  if (wrong.length) throw new Error(`The networks run on this Mac, but what they see is wrong (the one for the ${wrong.join(', the one for the ')}).`);
+  // Where they see right and no edge comes of it, the fault is in our rules or in the picture of the trial, and not in this Mac: they stay.
+  say(isDrawn ? 'Both networks were asked once, and both see what is there.' : 'What the networks saw is right, but there was no edge to draw in the picture that they were tried with. That is no fault of this Mac.');
 }
 
 /** What a run that was broken off left there, half a gigabyte and more. A run that still goes keeps its own. */

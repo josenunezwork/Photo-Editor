@@ -12,10 +12,11 @@ import { Lanes, type KeyDeps } from '../../../scripts/claudeKey/claudeByKey';
 import { keyAsker, planAsker, troubleText } from './askAskers';
 import { oncePressed } from './askHands';
 import { askedOver } from './askPython';
-import { takeKey, withoutKeys } from './askKey';
+import { takeKey, takeKeys, withoutKeys } from './askKey';
+import { forModel } from './askPlain';
 import { askedIn } from './askWords';
 
-const KEY = 'sk-ant-test-0000', TYPED = ['--in', 'a.jpg', '--out', 'b', '--say', 'brighter'], price = wishPrice(5, true);
+const KEY = 'sk-ant-test-0000', GOOGLE_KEY = 'AIzaSyTestGoogleKey0000000000000000000', TYPED = ['--in', 'a.jpg', '--out', 'b', '--say', 'brighter'], price = wishPrice(5, true);
 const question = (model: ModelAsk['model']): ModelAsk => ({ for: 'steer', model, page: '', words: 'x'.repeat(300), pictures: [] }), never = new AbortController().signal;
 let desk = '';
 beforeEach(() => { desk = mkdtempSync(join(tmpdir(), 'ask-test-')); vi.stubEnv('PATH', `${desk}:/usr/bin:/bin`); });
@@ -79,9 +80,9 @@ it('has a Python program written by Opus on the plan, by Sonnet with a key, and 
   fakeClaude({ is_error: false, result: 'fine' });
   writeFileSync(join(desk, 'claude'), readFileSync(join(desk, 'claude'), 'utf8').replace('cat > /dev/null', `cat > /dev/null\necho "$@" >> "${desk}/asked.txt"`));
   const send = vi.fn<KeyDeps['fetch']>(() => Promise.resolve(answer({ input_tokens: 1, output_tokens: 1 }))), key = keyAsker(KEY, 1, depsWith(send), desk), by: unknown[] = [];
-  for (const ask of [askedOver(planAsker(desk, 'plan'), 'lead'), askedOver(key, 'large')]) for (const to of ['writer', 'eye'] as const) by.push((await ask({ about: to === 'eye' ? 'look' : 'program', page: 'a page', said: ['a word'], to }, never)).by);
-  // What is written again hangs on who wrote (pydesk/oneGo.ts).
-  expect(by).toEqual(['lead', 'small', 'large', 'small']);
+  for (const ask of [askedOver(planAsker(desk, 'plan'), 'lead'), askedOver(key, 'large')]) for (const to of ['writer', 'eye'] as const) { const answered = await ask({ about: to === 'eye' ? 'look' : 'program', page: 'a page', said: ['a word'], to }, never); by.push([answered.by, answered.model]); }
+  // What is written again hangs on who wrote (pydesk/oneGo.ts), and the record says which model it was.
+  expect(by).toEqual([['lead', 'claude-opus-5-6'], ['small', 'claude-haiku-5-5'], ['large', 'claude-sonnet-5-6'], ['small', 'claude-haiku-5-5']]);
   expect(readFileSync(join(desk, 'asked.txt'), 'utf8').match(/claude-[a-z]+-[\d-]+/gu)).toEqual(['claude-opus-5-6', 'claude-haiku-5-5']);
   expect(send.mock.calls.map(([, init]) => (JSON.parse(init!.body as string) as { model: string }).model)).toEqual(['claude-sonnet-5-6', 'claude-haiku-5-5']);
   await expect(key.ask(question('lead'), never)).rejects.toThrow(/only asked on a Claude plan/u);
@@ -132,6 +133,19 @@ it('stops at a refused key, and nothing it says or throws holds the key', async 
   expect(byKey.trouble()).toBe('key-refused');
   expect([String(error), JSON.stringify(error), byKey.cost(), troubleText('key-refused', price)].join(' ')).not.toContain(KEY);
   expect(withoutKeys(`a ${KEY} b`)).toBe('a [key] b');
+  expect(withoutKeys(`a ${GOOGLE_KEY} b`)).toBe('a [key] b');
+  expect(forModel(`print(${GOOGLE_KEY})`, { answers: [], folders: [], texts: [], wish: '' })).not.toContain(GOOGLE_KEY);
+});
+
+it('takes GEMINI_API_KEY or GOOGLE_API_KEY out of the environment and refuses a Google key on the command line', () => {
+  vi.stubEnv('GEMINI_API_KEY', '  ');
+  vi.stubEnv('GOOGLE_API_KEY', GOOGLE_KEY);
+  expect(takeKeys()).toEqual({ claude: null, google: GOOGLE_KEY });
+  expect([process.env.GEMINI_API_KEY, process.env.GOOGLE_API_KEY]).toEqual([undefined, undefined]);
+  let said = '';
+  try { askedIn(['python', '--in', 'a', '--out', 'b', '--say', GOOGLE_KEY]); } catch (error) { said = String(error); }
+  expect(said).toMatch(/key does not belong in a command/u);
+  expect(said).not.toContain(GOOGLE_KEY);
 });
 
 it('refuses a key in the command without repeating it, after every first word', () => {

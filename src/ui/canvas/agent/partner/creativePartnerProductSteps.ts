@@ -27,6 +27,7 @@ export function createCreativePartnerProductStepsV1(ports: Readonly<{
   keptGraph(): CreativeAssignmentGraphV1 | null;
   productEditBlock(graph: CreativeAssignmentGraphV1): 'photo' | 'beside' | null | undefined;
   interpretPhotoStep(request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean, stepOffset?: number): Promise<Interpreted>;
+  isWebCutoutRefused?(): boolean;
 }>) {
   const productEditNextStep = (request: PhotoStepRequest, besideNoise = false) => besideNoise ? PRODUCT_DRAFT_COPY.besideNoise : hasUnkeptDraftOperationsV1(request.graph, ports.keptGraph())
     ? PRODUCT_DRAFT_COPY.besideDraft : PRODUCT_DRAFT_COPY.layered;
@@ -104,6 +105,7 @@ export function createCreativePartnerProductStepsV1(ports: Readonly<{
       const result = await ports.interpretPhotoStep({ ...request, graph, brief, text }, signal, briefWhite, index * limit);
       const blocked = productSteps.blockedEdit as ProductEditValue | null;
       if (result.code === 'refused') {
+        if (ports.isWebCutoutRefused?.()) return result;
         if (result.reason === 'capacity' || result.reason === 'clause-budget') {
           overflowWordings = words.slice(index);
           break;

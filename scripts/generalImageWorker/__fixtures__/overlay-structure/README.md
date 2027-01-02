@@ -1,5 +1,9 @@
-# Mailbox overlay preservation
+# Pictures for the overlay removal tests
 
-The PNGs are lossless copies of the 1000 × 1000 working rasters in the engine evaluation reports. For each case, `source.png` and `openai-first.png` are from the first repetition of the OpenAI Sunburst run (engbench16), using the exact saved first candidate. `gemini-pass.png` is the delivered result from the first repetition of the Gemini run (engbench14), which passed all four judge criteria. The two reports used the same source pixels.
+Made from the app's own sample photos (`src/ui/hub/samples`), with invented words laid on by code, so that the picture under the
+words is known exactly. Each `source.png` is 1000 × 1000. `three-words/clean.png` is the same picture without the red words.
+`measured-recovery/` holds the masks and the pixels from before the blue word.
 
-The structural check compares paired native-scale edges outside the source-derived strokes and associated shadow. The test covers the three observed failures and three observed passes without invoking either provider.
+Red words: `rgb(214, 72, 56)` at 72 % over the photo; those of `three-words` also have a soft shadow. Blue word: `rgb(70, 70, 220)` at 72 %.
+
+Read by `test_measured_overlay_fixtures.py` and by `layerProgramFlow.shadowUnion.test.ts`.

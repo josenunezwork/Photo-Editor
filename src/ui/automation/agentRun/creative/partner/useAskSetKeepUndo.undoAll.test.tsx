@@ -627,5 +627,17 @@ describe('One Undo for a whole Keep All', () => {
       await act(() => hook.result.current.undoAll());
       expect(newest()).toBe(before);
     });
+
+    it('single-photo Undo on a live set keeps the other photos in the stored Undo All batch', async () => {
+      await installLibraryWrites();
+      const { hook, replies } = mountController();
+      await draftAndKeepSix(hook);
+      const keepActionId = replies.find(entry => entry.text.startsWith('Kept '))?.id;
+      expect(keepActionId).toBeTruthy();
+
+      await act(async () => { await undoProjectGridChange(newest()!, false, new Set(['photo-1'])); });
+      expect(heads()[0]).toBe('tile-1');
+      expect(readAskSetKeepBatch(keepActionId!)?.entries.map(e => e.refId)).toEqual(['photo-2', 'photo-3', 'photo-4', 'photo-5', 'photo-6']);
+    });
   });
 });
