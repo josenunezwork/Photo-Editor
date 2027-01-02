@@ -12,6 +12,7 @@ import { ProgramBoxError, type ProgramBoxResult } from '@/lib/automation/program
 import { letters as bars } from '../ask/askKit.harness';
 import { canTestDesk } from '../pydesk/lockedPython';
 import { openPyDesk, type CellResult, type PyDesk } from '../pydesk/pyDesk';
+import { canTestBox } from './boxPort';
 import { lettersInBox, type DeskLetters, type RunInBox } from './pyDeskLetters';
 import { moreTools } from './pyDeskToolsMore';
 import { wordTools } from './pyDeskWords';
@@ -223,7 +224,7 @@ say(aligned=aligned, none=[big.copy().base, big[1:].base, arc.base], layers=told
   });
 });
 
-it.runIf(canTestDesk())('does the same with the real letters of this Mac', async () => {
+it.runIf(canTestDesk() && canTestBox())('does the same with the real letters of this Mac', async () => {
   const at = realpathSync(mkdtempSync(join(tmpdir(), 'py-letters-'))), letters = lettersInBox(), desk = await openWith(at, letters, letters.run);
   try {
     await desk.run(BEGIN);
