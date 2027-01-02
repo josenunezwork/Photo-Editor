@@ -139,7 +139,7 @@ it('says nothing of a tuft of the color of what it hangs on, unless the ground h
 
 it('keeps a small part that a cut which takes over has nothing of and says where, leaves a large one out and says where, and is silent of a tuft', () => {
   const tag = box(346, 150, 358, 162), second = box(380, 100, 450, 240), label = box(230, 160, 250, 180), places = (all: readonly Settled['loose'][number][]): readonly number[][] => all.map(({ bottom, left, right, top }) => [left, top, right, bottom].map((side) => Math.round(side / 5) * 5));
-  const after = (now: Inside, former: Inside, ...drawn: Parameters<typeof photo>): ReturnType<typeof withLeftBehind> => withLeftBehind(photo([BODY, BLUE], ...drawn), cover(now), cover(former));
+  const after = (now: Inside, former: Inside, ...drawn: readonly (readonly [Inside, Color])[]): ReturnType<typeof withLeftBehind> => withLeftBehind(photo([BODY, BLUE], ...drawn), cover(now), cover(former));
   const small = after(BODY, any(BODY, tag), [tag, RED]), tuft = after(BODY, any(BODY, tag), [tag, BLUE]), large = after(BODY, any(BODY, second), [second, RED]), elsewhere = after(label, BODY, [label, WHITE]);
   expect([has(small, 352, 156), places(small.loose), small.beside]).toEqual([1, [[345, 150, 360, 160]], []]);
   expect([has(tuft, 352, 156), tuft.loose, tuft.beside]).toEqual([1, [], []]);
