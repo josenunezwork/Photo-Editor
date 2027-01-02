@@ -10,7 +10,7 @@ import { basename, dirname, join } from 'node:path';
 import { TRY_MS } from '../../desktop/scripts/pydesk/deskLimits';
 import type { DeskDoubtRow, DeskFile, DeskMadeBy, DeskStep, DeskTryRow, DeskWishJob } from '../../desktop/scripts/pydesk/deskRows';
 import { noFile, takeSaved } from '../../desktop/scripts/pydesk/forPerson';
-import { climbLadder, type RungAsker } from '../../desktop/scripts/pydesk/ladder';
+import { climbDeskPair, type RungAsker } from '../../desktop/scripts/pydesk/ladder';
 import type { StagePicture, StepAt, TryChecked, TryMade } from '../../desktop/scripts/pydesk/oneGo';
 import { removeLeft, takePlain } from '../../desktop/scripts/pydesk/plainFiles';
 import type { AskModel } from '../../desktop/scripts/pydesk/resultEye';
@@ -18,7 +18,7 @@ import { MOST_WHY, sizeOf, toldTools, type JobPorts, type LastRow } from './prog
 import { modelOf } from './whoAnswers';
 
 /** What a run that broke off left of its steps. Its finished tries stay, and so does what the slow tools gave. */
-const OF_STEPS = /^(?:\d+-(?:haiku|sonnet|opus)|choice-\d+|ladder\.json(?:\.new)?)$/u, TRY = /^try-(\d+)$/u;
+const OF_STEPS = /^(?:\d+-(?:haiku|helium|sonnet|opus)|choice-\d+|ladder\.json(?:\.new)?)$/u, TRY = /^try-(\d+)$/u;
 const TOO_LONG = `It took longer than ${(TRY_MS / 60_000).toString()} minutes`;
 /** The card says before Send who does the work, so this is for the ladder alone. */
 const NO_TOP = 'Claude Opus goes on only where a Claude plan pays.';
@@ -108,9 +108,9 @@ export async function runWishJob({ pays, photos, texts = [], way, wish }: DeskWi
   };
 
   const ended = (how: 'done' | 'in doubt' | 'refused', says: string, files: readonly DeskFile[] = [], by = madeBy(), [stages, redos]: readonly [number, number] = [0, 0]): LastRow => ({ is: 'ended', end: how, ...by, files, note: says, stages, redos, answers, usd, seconds: Math.round((performance.now() - from) / 100) / 10 });
-  const ran = await climbLadder({
+  const ran = await climbDeskPair({
     wish, photos: photos.map(handed), ...(texts.length ? { texts: texts.map(handed) } : {}), folder: home, tools: { ...toldTools(tools, tell, () => calls += 1, (tool) => { answered.add(tool); }), close: () => undefined },
-    signal: AbortSignal.any([signal, late]), onStep, onMade, onChecked, onLeft, start: 'sonnet', looker: 'sonnet', writerOf: (model) => askerOf(model === 'opus'), lookerOf: () => askerOf(false),
+    signal: AbortSignal.any([signal, late]), onStep, onMade, onChecked, onLeft, writerOf: (model) => askerOf(model === 'opus'), lookerOf: () => askerOf(false),
   }).catch((error: unknown) => { if (!late.aborted || signal.aborted) throw error; return null; });
   // Also those that nobody took: a row that came after the last one would be lost.
   const all = (await Promise.allSettled(laid.values())).flatMap((one) => (one.status === 'fulfilled' && one.value.files.length ? [one.value] : []));

@@ -68,8 +68,9 @@ const listed = (names: readonly string[]): string => (names.length > 1 ? `${name
 
 export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskTools, here, paidBy, savedWay, signal: stop, terminal, told, wayTrouble, ...hands }: Hands): Promise<Counts> {
   const folders: string[] = [], words: { name: string; text: string }[] = [], own = { answers: [], folders, texts: words, wish: asked.wish }, askerFor: Hands['askerFor'] = (...how) => withoutMac(hands.askerFor(...how), own), relayAsker: Hands['relayAsker'] = (...how) => withoutMac(hands.relayAsker(...how), own);
+  const googleAsker: Hands['googleAsker'] = hands.googleAsker ? (...how) => withoutMac(hands.googleAsker!(...how), own) : undefined;
   const { redo, relay, twice } = asked, way = asked.way ?? savedWay(), isOverCommand = Boolean(asked.ladder) || (!relay && way === 'plan'), signIn = isOverCommand ? await paidBy() : null;
-  const ladder = asked.ladder ? ladderOf({ ...asked.ladder, signIn, wish: asked.wish }, relay, { askerFor, relayAsker, wayTrouble }) : null, trouble = lacksDesk() ?? (ladder ? ladder.trouble : relay ? null : wayTrouble(way));
+  const ladder = asked.ladder ? ladderOf({ ...asked.ladder, signIn, wish: asked.wish }, relay, { askerFor, relayAsker, wayTrouble, ...(hands.hasGoogleKey ? { hasGoogleKey: hands.hasGoogleKey } : {}), ...(googleAsker ? { googleAsker } : {}) }) : null, trouble = lacksDesk() ?? (ladder ? ladder.trouble : relay ? null : wayTrouble(way));
   if (trouble) throw new Sentence(trouble);
   try { if (relay) apiAddress({ GIMPSHOP_CLAUDE_API: relay }); } catch { throw new Sentence('After --relay comes an address on this computer, like http://127.0.0.1:8080.'); }
   if (twice && signIn !== 'plan') throw new Sentence('--twice goes over your Claude plan only: anywhere else the smaller model would choose, and it does not tell the better of two results surely enough.');

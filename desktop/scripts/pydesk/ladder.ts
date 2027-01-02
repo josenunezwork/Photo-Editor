@@ -7,7 +7,7 @@
 import { mkdir, rename, symlink, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
-import { NoAnswer } from '@/lib/automation/askChain/types';
+import { NoAnswer, type AnswerTokens } from '@/lib/automation/askChain/types';
 import type { HardOrEasy } from '@/lib/automation/askDesk/hardOrEasy';
 
 import { MEND_QUESTIONS_BELOW_TOP } from './deskLimits';
@@ -17,16 +17,16 @@ import { lookAtBoth, type Contender, type Picked, type PickResult } from './bett
 import type { AskModel, Finding, Said } from './resultEye';
 
 /** From the small one to the top. */
-export const RUNGS = ['haiku', 'sonnet', 'opus'] as const;
+export const RUNGS = ['haiku', 'helium', 'opus'] as const;
 export type Rung = (typeof RUNGS)[number];
 export type Looker = Exclude<Rung, 'opus'>;
-const NAMES: Readonly<Record<Rung, string>> = { haiku: 'Haiku', sonnet: 'Sonnet', opus: 'Opus' };
+const NAMES: Readonly<Record<Rung, string>> = { haiku: 'Haiku', helium: 'Helium', opus: 'Opus' };
 
 /** `crash`: it stopped, and no answer of its writer mended it. `nothing`: no program came. `code`: found by code. `look`: the look would send it back. The light ones: `small`: the look had to search for it. `unasked`: it saw only that something changed that nobody asked for. `tool`: a tool is not sure of its own work. */
 export type StepUpWhy = 'crash' | 'nothing' | 'code' | 'look' | 'small' | 'unasked' | 'tool';
 const LIGHT: ReadonlySet<StepUpWhy> = new Set<StepUpWhy>(['small', 'unasked', 'tool']);
-export interface LadderStep {
-  readonly model: Rung;
+export interface LadderStep<Step extends string = Rung> {
+  readonly model: Step;
   /** Beside `ladder.json`. */
   readonly folder: string;
   readonly seconds: number;
@@ -36,6 +36,8 @@ export interface LadderStep {
   readonly cents: { readonly writer: number; readonly looks: number };
   /** What the plan's answers of this step would have cost by key, as the command counts it. */
   readonly planCents: number;
+  /** Sum of tokens reported by keyed answers in this step, when known. */
+  readonly tokens?: AnswerTokens;
   readonly crashes: number;
   readonly redos: number;
   /** `lost`: the way to a model was gone. `broke off`: the time was over, the person stopped it, or the desk failed; `note` says which. */
@@ -52,28 +54,30 @@ export interface LadderStep {
 /** `only`: no other step made anything. `passed`: nothing speaks against it. `code`: the others are empty, or the photo as it was. `look`: looks at both took it. `later`: at least one comparison told nothing, and so the last one stands. */
 export type ChosenBy = 'only' | 'passed' | 'code' | 'look' | 'later';
 /** One comparison, in the order they were made. `better` as the looks said it; `took`: whose result went on from it. */
-export interface Compared { readonly earlier: Rung; readonly later: Rung; readonly better: Picked['better']; readonly took: Rung; readonly why: string }
-export interface Chosen {
-  readonly by: ChosenBy; readonly why: string; readonly compared: readonly Compared[];
+export interface Compared<Step extends string = Rung> { readonly earlier: Step; readonly later: Step; readonly better: Picked['better']; readonly took: Step; readonly why: string }
+export interface Chosen<Step extends string = Rung> {
+  readonly by: ChosenBy; readonly why: string; readonly compared: readonly Compared<Step>[];
   /** Who compared, or null. `looks`: answers to these questions; they are in the sums of the run and in those of no step. */
-  readonly model: Rung | null; readonly looks: number; readonly seconds: number; readonly cents: number; readonly planCents: number;
+  readonly model: Step | null; readonly looks: number; readonly seconds: number; readonly cents: number; readonly planCents: number;
+  readonly tokens?: AnswerTokens;
 }
-export interface LadderRecord {
+export interface LadderRecord<Step extends string = Rung, Eye extends string = Looker> {
   readonly is: 'creative-gates-ladder'; readonly version: 1;
   readonly wish: string;
   /** `by`: what told easy from hard (hardOrEasy.ts), or that the first model was named by hand. */
-  readonly start: { readonly model: Rung; readonly why: 'easy' | 'hard' | 'said'; readonly by: HardOrEasy['by'] | 'hand'; readonly seconds: number; readonly cents: number };
-  readonly looker: Looker;
-  readonly steps: LadderStep[];
+  readonly start: { readonly model: Step; readonly why: 'easy' | 'hard' | 'said'; readonly by: HardOrEasy['by'] | 'hand'; readonly seconds: number; readonly cents: number };
+  readonly looker: Eye;
+  readonly steps: LadderStep<Step>[];
   /** Whose result was handed over: the best one, which need not be the last. */
-  from: Rung | null;
+  from: Step | null;
   /** How that one was chosen. Null where nothing was handed over. */
-  chosen: Chosen | null;
+  chosen: Chosen<Step> | null;
   /** Null where the run did not come to its end. */
   end: OneGoEnd['end'] | null;
   /** Why a model could not be asked. None takes the place of another. */
   lost: string | null;
   seconds: number; cents: number; planCents: number;
+  tokens?: AnswerTokens;
 }
 
 /** One way to one model. `lost`: why it is gone, in a sentence, or null while it is there. */
@@ -82,6 +86,8 @@ export interface LadderAsk extends Omit<OneGoAsk, 'ask' | 'before' | 'mendQuesti
   /** The first model, or whether the wish is hard, which may still be asked: a hard one begins at the top. */
   readonly start: Rung | Promise<HardOrEasy>;
   readonly looker: Looker;
+  /** Steps left out (for example Helium when there is no Google key). */
+  readonly skip?: readonly Rung[];
   /** For the questions of a writer. Asked for only when it comes to that model. */
   readonly writerOf: (model: Rung) => RungAsker;
   readonly lookerOf: (model: Looker) => RungAsker;
@@ -90,7 +96,7 @@ export interface LadderAsk extends Omit<OneGoAsk, 'ask' | 'before' | 'mendQuesti
   /** Without a word `lookAtBoth`. */
   readonly pick?: PickResult;
 }
-export interface LadderRan {
+export interface LadderRan<Step extends string = Rung, Eye extends string = Looker> {
   readonly end: OneGoEnd;
   /** Of the step whose result stands, but for `answers`: those are of all steps. */
   readonly record: Pick<GoRecord, 'answers' | 'findings' | 'program' | 'ran' | 'redos' | 'unread'>;
@@ -98,11 +104,19 @@ export interface LadderRan {
   readonly ownDoubts?: readonly string[];
   /** Where that step lies. */
   readonly folder: string;
-  readonly ladder: LadderRecord;
+  readonly ladder: LadderRecord<Step, Eye>;
 }
 
 type Ran = Awaited<ReturnType<typeof goInOneGo>>;
 const cents = (usd: number): number => Math.round(usd * 1e6) / 1e4, inSeconds = (ms: number): number => Math.round(ms / 100) / 10;
+function sumTokens(all: readonly (AnswerTokens | undefined)[]): AnswerTokens | undefined {
+  let input = 0, output = 0, cached = 0, thoughts = 0, any = false;
+  for (const one of all) {
+    if (!one) continue;
+    any = true; input += one.in; output += one.out; cached += one.cached ?? 0; thoughts += one.thoughts ?? 0;
+  }
+  return any ? { in: input, out: output, ...(cached > 0 ? { cached } : {}), ...(thoughts > 0 ? { thoughts } : {}) } : undefined;
+}
 
 const byWhy = ({ by, isUnasked, weight }: Finding): StepUpWhy => (by === 'code' ? 'code' : isUnasked ? 'unasked' : weight === 1 ? 'small' : 'look');
 /** What speaks against a run, or null where nothing does. That nobody could look at it says nothing against its work: a larger model would not be seen either. A question is for the person, not for the next model. */
@@ -121,38 +135,38 @@ const isEmpty = ({ end: { files }, record: { findings } }: Ran): boolean => new 
 /** The last code of each stage: a run that broke off keeps no program. */
 const programOf = ({ program, ran }: Ran['record']): string => (program.length ? program : [...new Map(ran.map((one) => [one.stage, one])).values()]).map(({ code }) => code).join('\n');
 /** One step as the next model hears of it. `ran`: null where no answer of it could be used. */
-interface Below { readonly model: Rung; readonly ran: Ran | null; readonly at: string; readonly said: readonly string[] }
-function toldOf({ at, model, ran, said }: Below): readonly Said[] {
-  if (!ran) return [`A smaller model, ${NAMES[model]}, was asked for the wish below, and no answer of it could be used.`];
+interface Below<Step extends string> { readonly model: Step; readonly ran: Ran | null; readonly at: string; readonly said: readonly string[] }
+function toldOf<Step extends string>(names: Readonly<Record<Step, string>>, { at, model, ran, said }: Below<Step>): readonly Said[] {
+  if (!ran) return [`A smaller model, ${names[model]}, was asked for the wish below, and no answer of it could be used.`];
   const { made, record } = ran, program = programOf(record), last = record.ran.at(-1), left = made ? null : record.ran.findLast(({ picture }) => picture)?.picture;
   return [
-    `A smaller model, ${NAMES[model]}, tried the wish below before you, and what came of it is not good enough.${program ? ` Its program:\n\`\`\`python\n${program}\n\`\`\`` : ''}${!made && last?.printed.trim() ? `\nIt printed:\n${last.printed.slice(-1500)}` : ''}`,
-    ...(made?.shown.length ? [`What ${NAMES[model]} made:`, ...made.shown] : left ? [`What ${NAMES[model]} had in hand when it stopped, small:`, { jpeg: join(at, 'views', left) }] : []),
+    `A smaller model, ${names[model]}, tried the wish below before you, and what came of it is not good enough.${program ? ` Its program:\n\`\`\`python\n${program}\n\`\`\`` : ''}${!made && last?.printed.trim() ? `\nIt printed:\n${last.printed.slice(-1500)}` : ''}`,
+    ...(made?.shown.length ? [`What ${names[model]} made:`, ...made.shown] : left ? [`What ${names[model]} had in hand when it stopped, small:`, { jpeg: join(at, 'views', left) }] : []),
     `What was wrong with it:\n${said.map((one) => `- ${one}`).join('\n')}`,
   ];
 }
 /** Every result from below, and the last try: so a step that made nothing takes nothing from the next. */
-const toldUp = (steps: readonly Below[]): readonly Said[] => (steps.length ? [...steps.flatMap(toldOf), 'Who looked can be mistaken: hold each of these against the photo and the wish. Keep of what was made what is right, change it, or throw it away and go another way; your answer is a whole program all the same. No name is in memory. What the slow tools gave for the same picture and the same words is kept and comes back at once.'] : []);
+const toldUp = <Step extends string>(names: Readonly<Record<Step, string>>, steps: readonly Below<Step>[]): readonly Said[] => (steps.length ? [...steps.flatMap((one) => toldOf(names, one)), 'Who looked can be mistaken: hold each of these against the photo and the wish. Keep of what was made what is right, change it, or throw it away and go another way; your answer is a whole program all the same. No name is in memory. What the slow tools gave for the same picture and the same words is kept and comes back at once.'] : []);
 
-interface Made extends Below { readonly ran: Ran }
-const contender = ({ model, ran: { end: { files } } }: Made): Contender => ({ name: model, files });
-interface Choice extends Pick<Chosen, 'by' | 'compared' | 'why'> { readonly made: Made; /** For the person, of the results that were not taken, or of a choice that is not sure. */ readonly told: readonly string[] }
+interface Made<Step extends string> extends Below<Step> { readonly ran: Ran }
+const contender = <Step extends string>({ model, ran: { end: { files } } }: Made<Step>): Contender => ({ name: model, files });
+interface Choice<Step extends string> extends Pick<Chosen<Step>, 'by' | 'compared' | 'why'> { readonly made: Made<Step>; /** For the person, of the results that were not taken, or of a choice that is not sure. */ readonly told: readonly string[] }
 /**
  * Which result is handed over. Code decides only what it is sure of: an empty one never stands beside another. One that nothing speaks against stands. Of
  * those that are left and doubted a look takes the better one, from the last step down, so that there are at most two comparisons. It costs nothing where
  * the last step ended well.
  */
-async function choose(all: readonly Made[], compare: (earlier: Made, later: Made) => Promise<Picked>): Promise<Choice | null> {
+async function choose<Step extends string>(names: Readonly<Record<Step, string>>, all: readonly Made<Step>[], compare: (earlier: Made<Step>, later: Made<Step>) => Promise<Picked>): Promise<Choice<Step> | null> {
   const full = all.filter(({ ran }) => !isEmpty(ran)), left = full.length ? full : all.slice(-1), passed = left.findLast(({ ran }) => ran.end.end === 'done'), last = left.at(-1);
   if (!last) return null;
   if (passed) return { made: passed, by: all.length > 1 ? 'passed' : 'only', why: passed.ran.end.small ? 'Nothing was found against it at a normal look.' : 'Nothing was found against it.', compared: [], told: [] };
-  const empty = all.filter((one) => !left.includes(one)), saidOf = ({ model }: Made): string => `What ${NAMES[model]} made was empty, or the photo as it was.`, told = empty.filter((one) => all.indexOf(one) > all.indexOf(last)).map(saidOf);
+  const empty = all.filter((one) => !left.includes(one)), saidOf = ({ model }: Made<Step>): string => `What ${names[model]} made was empty, or the photo as it was.`, told = empty.filter((one) => all.indexOf(one) > all.indexOf(last)).map(saidOf);
   let made = last, by: ChosenBy = !empty.length ? 'only' : full.length ? 'code' : 'later', why = !empty.length ? 'No other step made anything.' : full.length ? empty.map(saidOf).join(' ') : 'Every result was empty, or the photo as it was.';
-  const compared: Compared[] = [];
+  const compared: Compared<Step>[] = [];
   for (const earlier of left.slice(0, -1).reverse()) {
-    const picked = await compare(earlier, made), names = `${NAMES[earlier.model]} and ${NAMES[made.model]}`;
-    if (picked.better === 'split') told.push(`Of the results of ${names} nobody knows which is better, and that of ${NAMES[made.model]} was taken. ${picked.why}`);
-    if (picked.better === 'earlier') { told.push(`${NAMES[made.model]} was asked after ${NAMES[earlier.model]}, and a look at both took the older result: ${picked.why}`); }
+    const picked = await compare(earlier, made), pairNames = `${names[earlier.model]} and ${names[made.model]}`;
+    if (picked.better === 'split') told.push(`Of the results of ${pairNames} nobody knows which is better, and that of ${names[made.model]} was taken. ${picked.why}`);
+    if (picked.better === 'earlier') { told.push(`${names[made.model]} was asked after ${names[earlier.model]}, and a look at both took the older result: ${picked.why}`); }
     const took = picked.better === 'earlier' ? earlier : made;
     compared.push({ earlier: earlier.model, later: made.model, better: picked.better, took: took.model, why: picked.why });
     made = took;
@@ -162,12 +176,27 @@ async function choose(all: readonly Made[], compare: (earlier: Made, later: Made
   return { made, by, why, compared, told };
 }
 
-export async function climbLadder({ folder, looker, lookerOf, onStep = () => undefined, pick = lookAtBoth, planUsd = () => 0, redoFor, start: wanted, tools: given, writerOf, ...asked }: LadderAsk): Promise<LadderRan> {
-  const from = performance.now(), { signal } = asked;
-  let record: LadderRecord | null = null, save = (): Promise<void> => Promise.resolve();
+interface ClimbOptions<Step extends string, Eye extends Step> extends Omit<OneGoAsk, 'ask' | 'before' | 'mendQuestions'> {
+  readonly start: Step | Promise<HardOrEasy>;
+  readonly looker: Eye;
+  readonly skip?: readonly Step[];
+  readonly writerOf: (model: Step) => RungAsker;
+  readonly lookerOf: (model: Eye) => RungAsker;
+  readonly planUsd?: () => number;
+  readonly pick?: PickResult;
+}
+
+async function climbWithRungs<Step extends string, Eye extends Step>(
+  rungs: readonly Step[],
+  names: Readonly<Record<Step, string>>,
+  topStep: Step,
+  { folder, looker, lookerOf, onStep = () => undefined, pick = lookAtBoth, planUsd = () => 0, redoFor, skip = [], start: wanted, tools: given, writerOf, ...asked }: ClimbOptions<Step, Eye>,
+): Promise<LadderRan<Step, Eye>> {
+  const from = performance.now(), { signal } = asked, skipped = new Set<Step>(skip);
+  let record: LadderRecord<Step, Eye> | null = null, save = (): Promise<void> => Promise.resolve();
   try {
-    const told = typeof wanted === 'string' ? null : await wanted, start = told ? (told.is === 'hard' ? 'opus' : 'haiku') : wanted as Rung, planFrom = planUsd(), answers: GoRecord['answers'][number][] = [];
-    const own: LadderRecord = { is: 'creative-gates-ladder', version: 1, wish: asked.wish, start: { model: start, why: told?.is ?? 'said', by: told?.by ?? 'hand', seconds: inSeconds(told?.ms ?? 0), cents: cents(told?.usd ?? 0) }, looker, steps: [], from: null, chosen: null, end: null, lost: null, seconds: 0, cents: 0, planCents: 0 };
+    const told = typeof wanted === 'string' ? null : await wanted, start: Step = told ? (told.is === 'hard' ? topStep : rungs[0]!) : wanted as Step, planFrom = planUsd(), answers: GoRecord['answers'][number][] = [];
+    const own: LadderRecord<Step, Eye> = { is: 'creative-gates-ladder', version: 1, wish: asked.wish, start: { model: start, why: told?.is ?? 'said', by: told?.by ?? 'hand', seconds: inSeconds(told?.ms ?? 0), cents: cents(told?.usd ?? 0) }, looker, steps: [], from: null, chosen: null, end: null, lost: null, seconds: 0, cents: 0, planCents: 0 };
     record = own;
     // Each step closes what it is handed, and the next one still needs them.
     const tools: DeskTools = { ...given, close: () => undefined }, store = join(folder, 'store'), eye = lookerOf(looker), file = join(folder, 'ladder.json');
@@ -176,31 +205,37 @@ export async function climbLadder({ folder, looker, lookerOf, onStep = () => und
       own.seconds = inSeconds(performance.now() - from);
       own.cents = cents(answers.reduce((sum, { usd }) => sum + usd, told?.usd ?? 0));
       own.planCents = cents(planUsd() - planFrom);
+      const totalTokens = sumTokens(answers.map(({ tokens }) => tokens));
+      if (totalTokens) own.tokens = totalTokens;
       // Never half a file, whatever ends this.
       await writeFile(`${file}.new`, `${JSON.stringify(own, null, 1)}\n`);
       await rename(`${file}.new`, file);
     };
 
     if (told && told.by !== 'words') onStep(told.by === 'model' ? `Haiku takes the wish for ${told.is === 'hard' ? 'a hard' : 'an easy'} one` : 'Nobody could say whether the wish is easy, so it is taken for a hard one');
-    const all: Made[] = [], /** What came of the steps that made nothing after another had made something, for the person. */ more: string[] = [];
-    let last: Below | null = null, /** The largest that gave an answer. */ top: Rung | null = null;
+    const all: Made<Step>[] = [], /** What came of the steps that made nothing after another had made something, for the person. */ more: string[] = [];
+    let last: Below<Step> | null = null, /** The largest that gave an answer. */ top: Step | null = null;
     const askOf = (writer: RungAsker, looks: RungAsker, heard: { writer: number; looks: number }): AskModel => async (question, stop) => {
-      const isWriter = question.to === 'writer', asking = performance.now(), tell = (usd: number, letters = 0): void => { answers.push({ to: question.to, about: question.about, usd, ms: Math.round(performance.now() - asking), letters }); };
-      try { const answer = await (isWriter ? writer : looks).ask(question, stop); heard[isWriter ? 'writer' : 'looks'] += 1; tell(answer.usd, answer.text.length); return answer; } catch (error) { tell((error as { readonly usd?: number }).usd ?? 0); throw error; }
+      const isWriter = question.to === 'writer', asking = performance.now(), tell = (usd: number, letters = 0, tokens?: AnswerTokens): void => { answers.push({ to: question.to, about: question.about, usd, ms: Math.round(performance.now() - asking), letters, ...(tokens ? { tokens } : {}) }); };
+      try { const answer = await (isWriter ? writer : looks).ask(question, stop); heard[isWriter ? 'writer' : 'looks'] += 1; tell(answer.usd, answer.text.length, answer.tokens); return answer; } catch (error) { tell((error as { readonly usd?: number }).usd ?? 0); throw error; }
     };
-    for (const model of RUNGS.slice(RUNGS.indexOf(start))) {
-      const isTop = model === 'opus', name = `${own.steps.length + 1}-${model}`, stepFrom = performance.now(), stepPlan = planUsd(), first = answers.length, heard = { writer: 0, looks: 0 }, writer = writerOf(model), at = join(folder, name);
+    const active = rungs.slice(rungs.indexOf(start)).filter((model) => !skipped.has(model));
+    for (let index = 0; index < active.length; index += 1) {
+      const model = active[index]!, next = active[index + 1] ?? null, isTop = model === topStep, name = `${own.steps.length + 1}-${model}`, stepFrom = performance.now(), stepPlan = planUsd(), first = answers.length, heard = { writer: 0, looks: 0 }, writer = writerOf(model), at = join(folder, name);
       // A way that is known to be closed is not begun: nothing is opened for it, and what there is stands.
       if (last && (own.lost = writer.lost())) break;
-      const before = toldUp(last && !all.some((one) => one === last) ? [...all, last] : all);
+      const before = toldUp(names, last && !all.some((one) => one === last) ? [...all, last] : all);
       await mkdir(at, { recursive: true });
       await symlink('../store', join(at, 'store'));
-      onStep(`${NAMES[model]} takes the wish${before.length ? ', with what was made before and what was wrong with it' : ''}`, { does: 'write', by: model });
+      onStep(`${names[model]} takes the wish${before.length ? ', with what was made before and what was wrong with it' : ''}`, { does: 'write', by: model });
       const ask = askOf(writer, eye, heard);
       let ran: Ran | null = null, lost: string | null = null, against: LadderStep['up'] = null, broken: { readonly why: string; readonly error: unknown } | null = null;
       try {
         ran = await goInOneGo({ ...asked, folder: at, tools, ask, onStep, before, ...(isTop ? (redoFor ? { redoFor } : {}) : { mendQuestions: MEND_QUESTIONS_BELOW_TOP }) });
-        lost = answers.slice(first).some(({ to }) => to === 'eye') && !heard.looks ? eye.lost() : null;
+        const stepAnswers = answers.slice(first);
+        const writerMissed = stepAnswers.filter(({ to }) => to === 'writer').length > heard.writer;
+        const eyeMissed = stepAnswers.filter(({ to }) => to === 'eye').length > heard.looks;
+        lost = (writerMissed ? writer.lost() : null) ?? (eyeMissed ? eye.lost() : null);
         against = againstRun(ran);
       } catch (error) {
         lost = signal.aborted ? null : writer.lost();
@@ -208,12 +243,13 @@ export async function climbLadder({ folder, looker, lookerOf, onStep = () => und
         else if (!lost && !(error instanceof NoAnswer)) broken = { why: 'Its run broke off.', error };
         else against = { why: ['nothing'], said: ['No answer of it could be used.'] };
       }
-      const mine = answers.slice(first), sum = (to: 'writer' | 'eye'): number => cents(mine.reduce((all, one) => all + (one.to === to ? one.usd : 0), 0));
-      // A light doubt may be none: the next larger model may see to it, the top is not asked for it.
-      const goesUp = !isTop && !lost && !broken && against !== null && (model === 'haiku' || against.why.some((why) => !LIGHT.has(why)));
+      const mine = answers.slice(first), sum = (to: 'writer' | 'eye'): number => cents(mine.reduce((all, one) => all + (one.to === to ? one.usd : 0), 0)), stepTokens = sumTokens(mine.map(({ tokens }) => tokens));
+      // A light doubt may be none: a middle step may see to it, the top is not asked for it.
+      const goesUp = next !== null && !lost && !broken && against !== null && (next !== topStep || against.why.some((why) => !LIGHT.has(why)));
       own.steps.push({
         model, folder: name, seconds: inSeconds(performance.now() - stepFrom), answers: { ...heard, none: mine.length - heard.writer - heard.looks }, cents: { writer: sum('writer'), looks: sum('eye') }, planCents: cents(planUsd() - stepPlan),
-        crashes: mine.filter(({ about }) => about === 'crash').length, redos: ran?.record.redos.length ?? 0, end: ran?.end.end ?? (broken ? 'broke off' : lost ? 'lost' : 'refused'), files: ran?.end.files.map((one) => relative(folder, one)) ?? [], note: ran?.end.note ?? broken?.why ?? '', doubts: ran?.end.doubts ?? [], question: ran?.end.question ?? null, up: goesUp && !signal.aborted ? against : null,
+        ...(stepTokens ? { tokens: stepTokens } : {}),
+        crashes: mine.filter(({ about }) => about === 'crash').length, redos: ran?.record.redos.length ?? 0, end: ran?.end.end ?? (broken ? 'broke off' : lost ? 'lost' : 'refused'), files: ran?.end.files.map((one) => relative(folder, one)) ?? [], note: ran?.end.note ?? broken?.why ?? lost ?? '', doubts: ran?.end.doubts ?? [], question: ran?.end.question ?? null, up: goesUp && !signal.aborted ? against : null,
       });
       own.lost = lost;
       if (heard.writer) top = model;
@@ -221,28 +257,29 @@ export async function climbLadder({ folder, looker, lookerOf, onStep = () => und
       // What a smaller one made is not lost with the time, at the person's Stop or with a desk that broke.
       if (broken && !all.length) throw broken.error;
 
-      const now: Below = { model, ran, at, said: against?.said ?? [] };
+      const now: Below<Step> = { model, ran, at, said: against?.said ?? [] };
       last = now;
       if (ran?.end.files.length) all.push(last = { ...now, ran });
-      else if (all.length) more.push(broken ? `${NAMES[model]} was asked after that. ${broken.why}` : ran?.end.question ? `${NAMES[model]} was asked after that, and it asks: ${ran.end.question}` : lost ? '' : `${NAMES[model]} was asked after that and made nothing. ${ran?.end.note ?? ''}`.trim());
+      else if (all.length) more.push(broken ? `${names[model]} was asked after that. ${broken.why}` : ran?.end.question ? `${names[model]} was asked after that, and it asks: ${ran.end.question}` : lost ? '' : `${names[model]} was asked after that and made nothing. ${ran?.end.note ?? ''}`.trim());
       if (!goesUp || !against) break;
       if (signal.aborted) {
         if (!all.length) throw signal.reason;
         if (!ran?.end.isCutOff) more.push(`${endedBy(signal)} before a larger model was asked.`);
         break;
       }
-      onStep(`${NAMES[model]} is not enough: ${against.said[0]!.split('\n')[0]!}`);
+      onStep(`${names[model]} is not enough: ${against.said[0]!.split('\n')[0]!}`);
     }
 
     const choosing = performance.now(), planBefore = planUsd(), answered = answers.length, heard = { writer: 0, looks: 0 };
     let pairs = 0;
-    const choice = await choose(all, async (earlier, later) => {
+    const choice = await choose(names, all, async (earlier, later) => {
       if (signal.aborted || !top) return { better: 'split', why: `${endedBy(signal)} before anybody could compare them.` };
-      onStep(`${NAMES[top]} looks at the results of ${NAMES[earlier.model]} and ${NAMES[later.model]} beside each other`, { does: 'look' });
+      onStep(`${names[top]} looks at the results of ${names[earlier.model]} and ${names[later.model]} beside each other`, { does: 'look' });
       const picker = writerOf(top);
       try { return await pick({ wish: asked.wish, photos: asked.photos, signal, tools, store, folder: join(folder, `choice-${pairs += 1}`), earlier: contender(earlier), later: contender(later), ask: askOf(picker, picker, heard), ...(asked.texts ? { texts: asked.texts } : {}), ...(asked.env ? { env: asked.env } : {}) }); } catch { return { better: 'split', why: signal.aborted ? `${endedBy(signal)} before they were compared.` : 'Nobody could compare them.' }; }
     });
-    if (choice) own.chosen = { by: choice.by, why: choice.why, compared: choice.compared, model: pairs ? top : null, looks: heard.writer, seconds: inSeconds(pairs ? performance.now() - choosing : 0), cents: cents(answers.slice(answered).reduce((sum, { usd }) => sum + usd, 0)), planCents: cents(planUsd() - planBefore) };
+    const chosenTokens = sumTokens(answers.slice(answered).map(({ tokens }) => tokens));
+    if (choice) own.chosen = { by: choice.by, why: choice.why, compared: choice.compared, model: pairs ? top : null, looks: heard.writer, seconds: inSeconds(pairs ? performance.now() - choosing : 0), cents: cents(answers.slice(answered).reduce((sum, { usd }) => sum + usd, 0)), planCents: cents(planUsd() - planBefore), ...(chosenTokens ? { tokens: chosenTokens } : {}) };
 
     const { at: where, ran = null } = choice?.made ?? last ?? { at: folder }, doubts = [...(choice?.told ?? []), ...more, own.lost ?? ''].filter(Boolean);
     const made = ran?.end ?? { end: 'refused', files: [], note: '', doubts: [], question: null } satisfies OneGoEnd;
@@ -251,4 +288,13 @@ export async function climbLadder({ folder, looker, lookerOf, onStep = () => und
     own.from = choice?.made.model ?? null;
     return { end, folder: where, ladder: own, record: { program: ran?.record.program ?? [], ran: ran?.record.ran ?? [], redos: ran?.record.redos ?? [], findings: ran?.record.findings ?? [], unread: ran?.record.unread ?? [], answers }, ownDoubts: ran?.made?.ownDoubts ?? [] };
   } finally { given.close(); if (record) await save(); }
+}
+
+export function climbLadder(ask: LadderAsk): Promise<LadderRan> {
+  return climbWithRungs(RUNGS, NAMES, 'opus', ask);
+}
+
+/** For the Mac app's Python desk (outside the CLI ladder): Sonnet writes and looks, Opus goes on where needed. */
+export function climbDeskPair(ask: Omit<ClimbOptions<'sonnet' | 'opus', 'sonnet'>, 'start' | 'looker' | 'skip'>): Promise<LadderRan<'sonnet' | 'opus', 'sonnet'>> {
+  return climbWithRungs(['sonnet', 'opus'] as const, { sonnet: 'Sonnet', opus: 'Opus' }, 'opus', { ...ask, start: 'sonnet', looker: 'sonnet' });
 }
