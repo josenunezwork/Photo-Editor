@@ -711,8 +711,8 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
     `);
     const asker = agyHeliumAsker(desk, { command: file });
     const sig = new AbortController().signal;
-    await expect(asker.ask({ for: 'desk', isLook: false, model: 'large', page: '', words: 'first', pictures: [] }, sig)).rejects.toThrow(/tried to use a tool/u);
-    await expect(asker.ask({ for: 'desk', isLook: false, model: 'large', page: '', words: 'second', pictures: [] }, sig)).rejects.toThrow(/tried to use a tool/u);
+    await expect(asker.ask({ for: 'desk', model: 'large', page: '', words: 'first', pictures: [] }, sig)).rejects.toThrow(/tried to use a tool/u);
+    await expect(asker.ask({ for: 'desk', model: 'large', page: '', words: 'second', pictures: [] }, sig)).rejects.toThrow(/tried to use a tool/u);
     expect(asker.trouble()).toBe('tool-attempted');
     expect(records).toHaveLength(1);
   }

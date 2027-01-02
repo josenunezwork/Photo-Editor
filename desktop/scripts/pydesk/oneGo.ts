@@ -189,12 +189,12 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
   const opening = openPyDesk({ folder, photos: [...photos, ...texts], tools, signal, isStaged: true, limits: { ms: PROGRAM_MS, ...limits }, ...own }), reading = deskGuide(env, 'writer', signal);
   const [guide, desk] = await Promise.all([reading, opening]).catch(async (error: unknown) => { await opening.then((one) => one.close(), () => undefined); throw error; });
 
-  let writerTainted: Error | null = null;
+  const taint: { error: Error | null } = { error: null };
   const ask: AskModel = async (question, stop) => {
     const from = performance.now(), tell = async (usd: number, letters = 0, tokens?: AnswerTokens): Promise<void> => { record.answers.push({ to: question.to, about: question.about, usd, ms: Math.round(performance.now() - from), letters, ...(tokens ? { tokens } : {}) }); await desk.addSpent(usd); };
     try { const answer = await send(question, stop); await tell(answer.usd, answer.text.length, answer.tokens); return answer; } catch (error) {
       await tell((error as { readonly usd?: number }).usd ?? 0);
-      if (question.to === 'writer' && error instanceof NoAnswer && 'why' in error && error.why === 'tool-attempted') writerTainted = error;
+      if (question.to === 'writer' && error instanceof NoAnswer && 'why' in error && error.why === 'tool-attempted') taint.error = error;
       throw error;
     }
   };
@@ -377,9 +377,9 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     const eye = await openResultEye({ folder: join(folder, 'eye'), photos, signal, store: join(folder, 'store'), tools, ...own }, ask, photoNames);
     let end: OneGoEnd;
     try { end = await go(eye); } catch (error) {
-      if (writerTainted) {
-        record.brokeOff = writerTainted.message;
-        throw writerTainted;
+      if (taint.error) {
+        record.brokeOff = taint.error.message;
+        throw taint.error;
       }
       const made = best as Made | null, seen = judged as Judged | null, known = seen ?? { findings: [], unseen: 'Nobody could look at the result.', notSeen: [], broken: [], facts: [] };
       if (!made && (signal.aborted || !(error instanceof Refused))) throw error;

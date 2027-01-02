@@ -1,6 +1,6 @@
 # Draft ADR — Helium on the CLI ladder over the person’s Gemini plan (`--helium agy`)
 
-Decided by the owner, 1 January 2027 ("Helium on the ladder over the person's own Gemini plan (agy), only when asked for"). Amends `draft-heliumstep.md` and [ADR 2308](2308-a-wish-by-a-python-program-may-climb-a-ladder-of-models-the.md).
+Decided by the owner, 1 January 2027 ("Helium on the ladder over the person's own Gemini plan (agy), only when asked for"). Amends [ADR 2353](2353-draft-adr-gemini-helium-low-takes-sonnet-s-place-on-ask-s.md) and [ADR 2308](2308-a-wish-by-a-python-program-may-climb-a-ladder-of-models-the.md).
 
 **What may now happen.**
 - On `npm run ask -- python --ladder` (or `--start …`), passing `--helium agy` asks Helium (`gemini-helium-low`, thinking low) through the person’s signed-in `agy` command (ACP over stdio with `--sandbox`, `--include-default-customizations=false`, `--disable-telemetry`, `mcpServers: []`) inside a macOS `sandbox-exec` lock (`scripts/claudeKey/agyLock.sb`) in place of a Google API key, for that one run only. Where `sandbox-exec` is missing, `--helium agy` is refused.
