@@ -1,5 +1,7 @@
 # Catalogue text cohort qualification
 
+Result files and trial scripts named here that are not in this folder are in git history. Read one with `git show e141a99214:scripts/catalogue/proof/FILE`.
+
 **Keep this behind the catalogue opt-in.** It wrote candidates for **274 of 275** red-artwork photos. On eight frozen vendor-JPEG plants, independent estimates recovered four diagonal and four stacked examples. The original catalogue photos were harder. T3, T4 and T5 each had a visibly cleaner saved engine draft, and the contact sheets show bright embossed lettering on some stacked products.
 
 ## Pre-mortem
@@ -15,7 +17,7 @@
 | Model judging supplies the verdict | Use deterministic pixel measures and 1:1 visual inspection. | Zero provider/model calls and zero spend. The base replay used the local worker and local LaMa where selected. |
 | Live variance hides the effect | Use clean planted truth, fixed replay inputs and deterministic native-byte comparisons. | Eight paired plants measure that bank only. There was no live rubric or fresh qualification estimate. |
 | Native latency or resource use makes the route impractical | Bound the fit grid and stream output at source resolution. Keep the engine program untouched. | The final 794-input CLI run took 74.39 s at 1,003.70 MiB peak RSS while tests ran on the same host. Added engine program bytes and default-path image work were zero. |
-| The result becomes unreproducible | Commit the protocol, scripts and compact receipts. Retain images in the lane proof folder. | The receipts bind census/artifact bytes, cohort parameters and case outcomes. |
+| The result becomes unreproducible | Commit the protocol, scripts and compact receipts (`cohortTextResults.json`). Retain images in the lane proof folder. | The receipts bind census/artifact bytes, cohort parameters and case outcomes. |
 | A broad scan reaches reserved files | Use named development roots and reject raw and resolved reserved paths. | The path test rejects both a raw name and a symlink alias. Only the named development catalogue, legacy inputs, and the exact 16 MP control were opened. |
 | A green safety test skips the changed code | Count calls that reach inversion and assert both guard cells reach rendering. | Two neighbour cells reached native inversion. The catalogue and saved draft replays reached it on 275/275 and 3/3. The existing 52-case bank exercises the engine path, which has no route to this CLI estimator. |
 

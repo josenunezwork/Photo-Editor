@@ -1,5 +1,7 @@
 # Cohort-mask measurement
 
+Result files and trial scripts named here that are not in this folder are in git history. Read one with `git show 3460a750a6:scripts/catalogue/proof/FILE`.
+
 **Verdict.** Keep the cohort mask experimental for batch removal. Under
 the native visual review, zero of the 275 development photos produced a
 shop-ready export in either arm. The cohort mask improves the drafts and
@@ -114,7 +116,7 @@ checks around each worker call, each arm made exactly one request, declined
 without an eligible draft and retained the input raster exactly. The in-flight
 worker call can finish after the deadline. In that case the batch waits for
 its response before declining and starts no further calls for that arm.
-[Control receipt](cohortMaskDeadlineMeasurement.json)
+Control receipt (`cohortMaskDeadlineMeasurement.json`)
 
 ### Custom Colors Available draft replay
 
@@ -175,7 +177,7 @@ The native images, four-way overviews and crop sheets are under
 The ordinary and cohort engine hard checks passed on all six replay drafts,
 including the collateral writes in 02 and 04. The engine hard-check verdict
 and this visual review are separate from the catalogue's per-photo acceptance
-test. [Source-bound replay receipt](cohortMaskSavedMeasurements.json)
+test. Source-bound replay receipt (`cohortMaskSavedMeasurements.json`)
 
 ## Real catalogue
 
@@ -187,7 +189,7 @@ those exact native dimensions.
 The preparation took 192.02 s, including 139.30 s of per-photo mask fitting.
 The 24 review cases per artwork were fixed from the census and earlier
 review sample before their new draft comparisons.
-[Catalogue plan and sample](cohortMaskCataloguePlan.json)
+Catalogue plan and sample (`cohortMaskCataloguePlan.json`)
 
 The serial entry point produced six ordinary draft receipts. The first three
 completed attempts took 53.92, 55.39 and 83.52 s under the shared load. The
@@ -312,7 +314,7 @@ copied the original bytes for 0086 and the three other refusals.
 This change can prevent flat fills from crossing rails, product print or
 hardware on a textured or multi-surface photo. It leaves measured removal
 and the existing residual test in place. It supplies no exact clean-exterior
-guarantee on the broader masks. [Paired snapshot, guard and publication receipts](cohortMaskCatalogueSnapshot.json)
+guarantee on the broader masks. Paired snapshot, guard and publication receipts (`cohortMaskCatalogueSnapshot.json`)
 
 ### Catalogue progress and runtime
 
@@ -320,7 +322,7 @@ All six overlapping ordinary drafts later matched the serial run's PNG bytes
 and non-timing outcome fields. The focused ring-fill test passed. It covered
 a flat surround, an admissible immediate ring beside a distant seam, touching
 dark print, and a transparent neighbour.
-[Serial and sharded draft parity](cohortMaskCatalogueParity.json)
+Serial and sharded draft parity (`cohortMaskCatalogueParity.json`)
 
 At the 153-row ordinary snapshot, 147 rows had drafts and six had local
 deadline refusals. Their wall times ranged from 332.24 to 717.17 s.
@@ -378,7 +380,7 @@ byte-for-byte originals. The cohort arm took 24.94 s per photo on average
 cohort partitions ran under different shared loads. The fallback adds its
 own attempt after the ordinary refusal. The observed packing maximum stayed
 at 30,830, with ten resumed ordinary rows missing individual size evidence.
-[Joint publication and per-photo receipt](cohortMaskCatalogueMeasurements.json)
+Joint publication and per-photo receipt (`cohortMaskCatalogueMeasurements.json`)
 
 ### Fixed paired review at native size
 
@@ -407,7 +409,7 @@ the previous policy would have exported and copied each original file
 byte-for-byte. All 768 other catalogue rows and their decisions matched
 exactly. The exported count fell to 170/275 (52/80 aligned diagonal,
 16/50 aligned stacked). The raw drafts remain available for inspection.
-[Before-and-after publication receipt](cohortMaskDonorPublication.json)
+Before-and-after publication receipt (`cohortMaskDonorPublication.json`)
 
 ### Shop-ready export review
 
@@ -420,7 +422,7 @@ product geometry, hardware or labels. Each of the 80 had a visible defect
 in the native crops. The strongest drafts retained useful product detail
 and still needed retouching at the seams, labels, slots or dark recesses.
 This was a single-reviewer development assessment.
-[Shop-ready review and individual native findings](cohortMaskCatalogueReadiness.json)
+Shop-ready review and individual native findings (`cohortMaskCatalogueReadiness.json`)
 
 ## Pending checks and reference comparison
 
@@ -454,4 +456,4 @@ click opened each 656 × 720 six-crop sheet. I saw the restored diagonal
 shelves with chipped trims and the stacked donor's duplicate parcel
 assembly. The sheet's export column records the first export before the
 donor guard. The private Vite server stopped after the check.
-[Census, no-flag and browser receipts](cohortMaskChecks.json)
+Census, no-flag and browser receipts (`cohortMaskChecks.json`)

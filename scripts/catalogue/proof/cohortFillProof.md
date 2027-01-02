@@ -1,5 +1,7 @@
 # Cohort fill comparison
 
+Result files and trial scripts named here that are not in this folder are in git history. Read one with `git show 3460a750a6:scripts/catalogue/proof/FILE`.
+
 **Keep the edge continuation experimental.** The integrated worker and
 the continuation each produced 171 automatic accepts and zero
 shop-ready exports across all 275 development photos. The opt-in batch
@@ -58,7 +60,7 @@ The generated crop for 0731 still had a dark strip beside the flap.
 The comparison now leaves a span alone whenever the draft already has
 a strong transition nearby, including when the two colours differ
 from the inferred edge. The batch path uses the integrated winner.
-[First native review and case findings](cohortFillInitialReview.json)
+First native review and case findings (`cohortFillInitialReview.json`)
 
 ## Worker and default-path checks
 
@@ -145,4 +147,4 @@ Chromium opened the full 1,000 × 1,000 draft by keyboard and the
 1,440 × 900. The browser still showed red scraps in 0180 and
 interrupted uprights in 0640. The private server exited after the check.
 
-[Per-group results and source-bound receipts](cohortFillResults.json)
+Per-group results and source-bound receipts (`cohortFillResults.json`)

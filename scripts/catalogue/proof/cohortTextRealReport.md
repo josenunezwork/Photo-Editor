@@ -1,5 +1,7 @@
 # Real catalogue text removal
 
+The trial script, `cohortTextRealProof.py`, is in git history. Read it with `git show e141a99214:scripts/catalogue/proof/cohortTextRealProof.py`.
+
 **Keep this experimental.** The final route produced **zero shop-ready edits out of 275 red-artwork originals** and abstained on all 275. It preserved the branded inputs on the eleven stacked photos where the prior output looked worse. All three saved single-photo engine drafts were cleaner than the copied inputs. The independent plants show the fitter can recover known optics and also expose a remaining exterior-pixel defect.
 
 ## Pre-mortem

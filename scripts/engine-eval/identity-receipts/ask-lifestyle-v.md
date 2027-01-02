@@ -1,5 +1,7 @@
 # Ask lifestyle white-background verification
 
+Result files and trial scripts named here that are not in this folder are in git history. Read one with `git show 3460a750a6:scripts/engine-eval/identity-receipts/FILE`.
+
 ## Pre-mortem
 
 1. Ordinary photos quietly change. The landing comparison checks saved RGBA, grounding, masks and removal output against fetched main. Focused Ask tests check the ordinary portrait and plain backdrop controls.
@@ -21,7 +23,7 @@
 
 Implementation `0a0fa69ed` was merged with `0ae6bb0c6` in `7ab36ca77` and then with `origin/main` at `da013295d` in `391078a41`. The only conflict was in the [Ask area overlay](../../../src/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay.tsx#L65). The merge kept main’s Escape focus behavior and the implementation’s `PickObjectAtPointOptions` cutout type. The working tree and tracked `src` and `scripts` passed the conflict-marker and whitespace scans.
 
-The [landing receipt](ask-lifestyle-v-landing.json) compares `da013295d4938c4fc90d31810d70e7766ad2d079` with `391078a41d8ab1f6fce39105418bf8993a74da85`. It records 94 working outputs per arm, including 14 retained inputs, 52 v1 cases and 28 physics-v2 cases, plus the 16 MP `v2-native-3` native Keep. All recorded fields match. Both difference lists and the allow-list are empty. The command exited zero in 366.86 seconds, excluding slot wait. Its local sandbox executed 97 requests for main. The candidate matched all 97 exact saved replies. The worker image was `sha256:9d5f8eabefba50c807e1130086ee60ca7a0c6a131ffe1126a8aa8894f40041d3`.
+The landing receipt (`ask-lifestyle-v-landing.json`) compares `da013295d4938c4fc90d31810d70e7766ad2d079` with `391078a41d8ab1f6fce39105418bf8993a74da85`. It records 94 working outputs per arm, including 14 retained inputs, 52 v1 cases and 28 physics-v2 cases, plus the 16 MP `v2-native-3` native Keep. All recorded fields match. Both difference lists and the allow-list are empty. The command exited zero in 366.86 seconds, excluding slot wait. Its local sandbox executed 97 requests for main. The candidate matched all 97 exact saved replies. The worker image was `sha256:9d5f8eabefba50c807e1130086ee60ca7a0c6a131ffe1126a8aa8894f40041d3`.
 
 Legacy removal reaches `rehearseCase` in each of the 94 landing cases. It reaches the changed Ask subject and point code zero times. The changed path has the following focused evidence.
 
@@ -49,7 +51,7 @@ The lifestyle photo confirms the visible refusal and recovery flow at its availa
 
 ## Standalone 52-case worker replay
 
-Direct Bash `npx vite-node --script scripts/engine-eval/rehearseStructuredRemoval.ts --prepared` exited zero on `391078a41`. It used the same local worker image as landing identity and the committed SAM observations for the v1 bank. All 52 routed cases delivered, including four 4,000 × 4,000 cases. Across the 260 method outcomes, 214 delivered and 46 alternative methods refused. The exterior audit and source alpha both had maximum byte delta zero. Routed truth RGB MAE was 11.785, mean CIEDE2000 was 4.661 and mean unsigned ghost ratio was 0.2469. These are diagnostic measurements from the standalone candidate. [Worker and browser receipt](ask-lifestyle-v-worker.json)
+Direct Bash `npx vite-node --script scripts/engine-eval/rehearseStructuredRemoval.ts --prepared` exited zero on `391078a41`. It used the same local worker image as landing identity and the committed SAM observations for the v1 bank. All 52 routed cases delivered, including four 4,000 × 4,000 cases. Across the 260 method outcomes, 214 delivered and 46 alternative methods refused. The exterior audit and source alpha both had maximum byte delta zero. Routed truth RGB MAE was 11.785, mean CIEDE2000 was 4.661 and mean unsigned ghost ratio was 0.2469. These are diagnostic measurements from the standalone candidate. Worker and browser receipt (`ask-lifestyle-v-worker.json`)
 
 Two native cases changed pixels outside the working preview mask projected onto the full-size raster. The maximum channel delta against that projection was 38. Those writes were inside the native write envelope. The scorer checks the native output against that envelope and reports the projected working mask separately. The 52-case replay did not exercise the local Ask confirmation or outline code.
 
