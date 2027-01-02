@@ -1,9 +1,11 @@
 /** One of several processes that cut out the photos of a set side by side, each with a model of its own; started by knowAside.ts. It ends with the runner. */
-import { cutOut } from '@/lib/automation/cutTool/cutOut';
+import { boxOf, cut, printOf } from '@/lib/automation/askChain/picture';
 import { knowCut } from '@/lib/automation/askSet/knowCut';
 import type { SamCall } from '@/lib/automation/askSet/knowCutCalls';
+import { withoutBits } from '@/lib/automation/askSet/photoFacts';
 import { plainTry } from '@/lib/automation/askSet/plainCut';
 import type { CutHands } from '@/lib/automation/askSet/productCut';
+import { cutOut, partsAhead } from '@/lib/automation/cutTool/cutOut';
 
 import { readSetPhoto, type FromChild, type ToChild } from './knowAside';
 import type { ModelMask } from './keptMasks';
@@ -40,13 +42,29 @@ process.on('message', (said: ToChild) => {
     hasChipMode = hasChip;
   }
   let by = 'the photo itself';
-  const ownCutter = cutter;
+  const ownCutter = cutter, photo = readSetPhoto(path);
+  let warmed = false;
   const hands: CutHands = {
-    cover: (picture, key) => ownCutter.cover(picture, key),
+    cover: async (picture, key) => {
+      const mask = await ownCutter.cover(picture, key);
+      // Warm both finder crops while the GPU cut-out model is already resident so a doubtful photo never evicts SAM later.
+      if (hasChip && hasSam && !warmed && picture.width === photo.width && picture.height === photo.height) {
+        warmed = true;
+        const box = ask.how.box ?? boxOf(withoutBits(mask, photo.width).cover, photo.width, 128);
+        if (box) {
+          for (const area of partsAhead(box, photo)) {
+            const part = cut(photo, area);
+            const partKey = `${ask.print}-${printOf(new Uint8Array(part.data.buffer, part.data.byteOffset, part.data.byteLength))}`;
+            await ownCutter.cover(part, partKey);
+          }
+        }
+      }
+      return mask;
+    },
     plain: (...all) => Promise.resolve(plainTry(...all)),
     cut: async (how, signal) => { const one = await cutOut(how, signal); by = one.ok ? `${one.report.by} (${one.use})` : 'nobody'; return one; },
     ...(hasSam ? { sam: { byName: back('byName'), inBox: back('inBox') } as unknown as NonNullable<CutHands['sam']> } : {}),
   };
-  void knowCut(readSetPhoto(path), ask, hands, never).then((kept) => { tell({ kept, by }); }, (error: unknown) => { tell({ why: String(error) }); });
+  void knowCut(photo, ask, hands, never).then((kept) => { tell({ kept, by }); }, (error: unknown) => { tell({ why: String(error) }); });
 });
 tell({ open: true });

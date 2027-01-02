@@ -36,8 +36,9 @@ case "${1:-}" in
   *) exec "$env/bin/python" -B -c "$run_unit" discover -s "$here" -p "$1" ;;
 esac
 cores=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)
+prio=$(ps -o nice= -p $$ 2>/dev/null | tr -d ' ' || echo 0)
 workers=4
-if [ "$cores" -ge 16 ]; then workers=8; fi
+if [ "$cores" -ge 16 ] && [ "${prio:-0}" -le 5 ] 2>/dev/null; then workers=8; fi
 said=$(mktemp -d)
 trap 'rm -r "$said"' EXIT
 failed=0
