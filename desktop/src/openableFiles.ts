@@ -3,7 +3,7 @@
 
 /** Lower case, no dot. */
 export const OPENABLE_EXTENSIONS: readonly string[] = Object.freeze([
-  'jpg', 'jpeg', 'jpe', 'png', 'webp', 'gif', 'bmp', 'avif', 'tif', 'tiff', 'heic', 'heif', 'hif', 'dng', 'nef', 'arw',
+  'jpg', 'jpeg', 'jpe', 'jfif', 'png', 'webp', 'gif', 'bmp', 'avif', 'tif', 'tiff', 'heic', 'heif', 'hif', 'dng', 'nef', 'arw',
   'psd', 'psb', 'ora', 'gates', 'gimpshop', 'gatesproject', 'gimpshoproj',
 ]);
 
