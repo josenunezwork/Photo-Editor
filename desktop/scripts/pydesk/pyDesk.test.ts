@@ -357,6 +357,15 @@ for tool, args, pictures in (('unknown', {'by': 1}, [one, two]), ('toString', {'
     expect(made).toEqual(['find', 'find']);
   });
 
+  it('keeps no answer without a part that broke off, and writes that part into the record alone', async () => {
+    const errors = [new TypeError('No such part in /Users/person/work/part.ts'), new Error('')];
+    const one = await desk({ tools: { ...counting, find: () => { made.push('find'); return Promise.resolve({ value: { things: [] }, masks: [], broke: errors.shift() }); } } });
+    const { calls, ok, printed } = await one.run(`${PICTURE}\ncg.find(img); cg.find(img)`);
+    expect([ok, made, printed.includes('No such part')]).toEqual([true, ['find', 'find'], false]);
+    expect(calls[0]).toMatchObject({ broke: 'TypeError: No such part in part.ts', isPassing: true });
+    expect(calls[1]).toMatchObject({ broke: 'Error', isPassing: true });
+  });
+
   it('uses nothing in the store any more once it is closed', async () => {
     const one = await desk();
     await one.run(`${PICTURE}\ncg.cutout(img)`);

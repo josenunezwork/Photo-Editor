@@ -2,7 +2,7 @@
 import cv2
 import numpy as np
 
-from . import selfcheck
+from . import changes, in_place, selfcheck
 from .asked import asked, made, number, packed, picture_of
 from .check import print_place
 from .check._pixels import rounded
@@ -13,6 +13,8 @@ from .told import WrongCall, told
 SIZES = ('small', 'medium', 'large')
 GROUNDS = (None, 'stays', 'gone', 'outside')
 FAR = 30_000
+SAME_PLACE, AS_WIDE = 0.8, 0.1
+"""A place that shares so much with the box of what was cleared is the place of the old print; and a print whose width differs by more than such a share from the old one is told."""
 
 
 def _corners(face):
@@ -57,25 +59,60 @@ def _share(corners, at):
     return u / by, v / by
 
 
+def _is_mask(face, size):
+    return not isinstance(face, (list, tuple)) and np.shape(face) == size
+
+
+def _was_there(img, corners):
+    """The mask of what was cleared under that face, the last of it, or None."""
+    (left, top), (right, low) = np.min(corners, axis=0), np.max(corners, axis=0)
+    for _, gone in changes.before(img):
+        if gone is not None and gone[max(0, int(top)):max(0, int(low)), max(0, int(left)):max(0, int(right))].any():
+            return gone
+    return None
+
+
+def _is_its_place(corners, gone):
+    """Whether these corners are the upright box of what was cleared."""
+    box = [*np.min(corners, axis=0), *np.max(corners, axis=0)]
+    x, y, wide, high = cv2.boundingRect(gone.astype(np.uint8))
+    both = max(0, min(box[2], x + wide) - max(box[0], x)) * max(0, min(box[3], y + high) - max(box[1], y))
+    return _is_upright(corners) and both > SAME_PLACE * (wide * high + (box[2] - box[0]) * (box[3] - box[1]) - both)
+
+
+def _is_upright(corners):
+    return len(corners) == 4 and corners[0][1] == corners[1][1] and corners[1][0] == corners[2][0] and corners[2][1] == corners[3][1] and corners[3][0] == corners[0][0]
+
+
 @told
-def print_on(img, mark, face, on=None, size='medium', at=None, in_front=None, ground=None, anyway=False):
-    """cg.print_on(img, mark, face, on=None, size="medium", at=None, in_front=None, ground=None, anyway=False) -> a logo, or words from cg.text, printed on a thing along its slant, curve and folds.
-    face: four corners clockwise from the top left, or six for a round body; on="cloth" for a free piece of cloth.
+def print_on(img, mark, face, on=None, size=None, at=None, in_front=None, ground=None, anyway=False):
+    """cg.print_on(img, mark, face, on=None, size=None, at=None, in_front=None, ground=None, anyway=False) -> a logo, or words from cg.text, printed on a thing along its slant, curve and folds.
+    face: four corners clockwise from the top left, or six for a round body; on="cloth" for a free piece of cloth. In place of an old print: face=the mask you cleared gives its size, middle and slant.
     ground="stays" keeps the white ground of a logo; anyway=True: it is meant to lie over an edge, a zip or lettering.
 
     face may also be a place. The six are top left, top middle, top right, bottom right, bottom middle, bottom left of the body without its handle; the middle ones lie on the front edge, where it bows towards you.
     Corners in the other direction are turned, and .why says so: nothing comes out mirrored by that. A mirror picture is asked for with mark[:, ::-1].
-    size: "small", "medium", "large", or its width in pixels; at=(x, y): where its middle goes, else the middle of the face; in_front: the mask of what lies over that place.
+    size: "small", "medium", "large", or its width in pixels; at=(x, y): where its middle goes, not a corner; in_front: the mask of what lies over that place.
     The plain white ground of a logo goes by itself; ground="stays" keeps it, as on a label. The result has .ok and .why: whether the print is to be seen and sits in its place.
     A print over an edge, a zip or lettering, or in the color of the thing, is made, too, but then .ok is False; anyway=True says that it is meant so.
     With anyway=True face may also be a place inside a flat face, or on a bare wall: the print goes just there, and no edges are looked for."""
-    img, mark, (corners, is_turned) = picture(img), picture(mark, 'mark'), _clockwise(_corners(face))
-    on = on or ('round' if len(corners) == 6 else 'flat')
-    if on not in ('flat', 'cloth', 'round') or (on == 'round') != (len(corners) == 6):
-        raise WrongCall(f'on is "flat" or "cloth" with four corners, or "round" with six points, not {on!r} with {len(corners)}.')
+    img, mark = picture(img), picture(mark, 'mark')
+    old = in_place.old_print(face, img.shape[:2]) if _is_mask(face, img.shape[:2]) else None
+    if _is_mask(face, img.shape[:2]) and not old:
+        raise WrongCall('face is an empty mask. It is the mask of the old print, or the corners of a face.')
+    corners, is_turned = (None, False) if old else _clockwise(_corners(face))
+    gone = None if old else _was_there(img, corners)
+    was = old or (in_place.old_print(gone, img.shape[:2]) if gone is not None else None)
+    if gone is not None and size is None and at is None and _is_its_place(corners, gone):
+        old = was
+    on = on or ('round' if corners and len(corners) == 6 else 'flat')
+    if old and (on == 'round' or size in SIZES):
+        raise WrongCall('in the place of an old print on is "flat" or "cloth", and size a width in pixels or left out.')
+    if on not in ('flat', 'cloth', 'round') or not old and (on == 'round') != (len(corners) == 6):
+        raise WrongCall(f'on is "flat" or "cloth" with four corners, or "round" with six points, not {on!r} with {len(corners or ())}.')
     if ground not in GROUNDS or not isinstance(anyway, bool):
         raise WrongCall('ground is "stays", "gone" or "outside" (white inside the logo stays), and anyway True or False.')
-    if size not in SIZES:
+    if size is not None and size not in SIZES:
         size = number(size, 1, FAR, 'size, where it is none of "small", "medium", "large",')
     if at is not None:
         try:
@@ -84,9 +121,12 @@ def print_on(img, mark, face, on=None, size='medium', at=None, in_front=None, gr
         except (TypeError, ValueError):
             raise WrongCall(f'at must be (x, y) in pixels of img, not {at!r}.') from None
         number(max(abs(x), abs(y)), 0, FAR, 'at')
+    if old:
+        mark, corners, size = in_place.laid_as(old, mark, size, at)
+        at = None
     height, width = img.shape[:2]
     front = [] if in_front is None else [packed(in_front, (height, width), 'in_front')]
-    value, blocks = asked('print_on', {'anyway': anyway, 'at': at, 'face': corners, 'front': bool(front), 'ground': ground, 'on': on, 'size': size}, [img, mark, *front])
+    value, blocks = asked('print_on', {'anyway': anyway, 'at': at, 'face': corners, 'front': bool(front), 'ground': ground, 'just': bool(old), 'on': on, 'size': size or 'medium'}, [img, mark, *front])
     if value['why']:
         raise WrongCall(value['why'])
     out = picture_of(blocks[0], width, height)
@@ -97,4 +137,9 @@ def print_on(img, mark, face, on=None, size='medium', at=None, in_front=None, gr
         one.box = tuple(rounded(side) for side in one.box)
         doubts.append(one)
     selfcheck.tell('print_on', doubts, img, out)
-    return made(out, not doubts, selfcheck.said(doubts, ' '.join([TURNED] * is_turned + value['notes'])), 'print_on', img)
+    notes = [TURNED] * is_turned + value['notes']
+    if wide and (size is None or at or was):
+        is_other = was and not old and abs(wide / was.wide - 1) > AS_WIDE
+        notes += [('In the place of the old print: ' if old else 'No size was given, so it is "medium": ' if size is None else 'It is ') + f'{wide} pixels wide, its middle at ({x + wide // 2}, {y + high // 2}).' + (' at names its middle, not its corner.' if at else '')]
+        notes += [f'The old print that was cleared there was {was}: face=its mask gives the new one that size and place.'] * bool(is_other)
+    return made(out, not doubts, selfcheck.said(doubts, ' '.join(notes)), 'print_on', img)

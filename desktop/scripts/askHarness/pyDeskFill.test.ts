@@ -3,6 +3,8 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 import { clearCover } from '@/lib/automation/programBox/kit/clearMask';
 import { patchesTold } from '@/lib/automation/programBox/kit/clearTold';
+import { NoAnswer } from '@/lib/automation/askChain/types';
+import { clearAway } from '@/lib/automation/askRoad/clearAway';
 
 import type { DeskPicture } from '../pydesk/deskToolsPort';
 import type { DeskLargeFill } from './deskLargeFill';
@@ -12,6 +14,8 @@ import { asPicture, maskIn } from './pyDeskPictures';
 /** What the kit works out, counted. */
 vi.mock('@/lib/automation/programBox/kit/clearMask', async (own) => { const all = await own<typeof import('@/lib/automation/programBox/kit/clearMask')>(); return { ...all, clearCover: vi.fn(all.clearCover) }; });
 vi.mock('@/lib/automation/programBox/kit/clearTold', async (own) => { const all = await own<typeof import('@/lib/automation/programBox/kit/clearTold')>(); return { ...all, patchesTold: vi.fn(all.patchesTold) }; });
+/** The chain, which a test may have break off. */
+vi.mock('@/lib/automation/askRoad/clearAway', async (own) => { const all = await own<typeof import('@/lib/automation/askRoad/clearAway')>(); return { ...all, clearAway: vi.fn(all.clearAway) }; });
 beforeEach(() => { vi.clearAllMocks(); });
 
 const WIDE = 400, HIGH = 300, LEFT = 150, TOP = 90, RIGHT = 230, BOTTOM = 190, BOARD = 34;
@@ -103,6 +107,15 @@ it('lets the large model draw where it is here, and keeps its own filling where 
   const never = await fill('exact', { ...model(null), canBring: false });
   expect([never.larger, Buffer.compare(never.made!, without.made!)]).toEqual(['none', 0]);
   expect(never.args).not.toEqual(without.args);
+});
+
+it('hands on the error of a chain that broke off, for the record and not for the cell, and none where it only found no way', async () => {
+  const asked = clearTool(model(null))({ way: 'around' }, [photo, mask])!, ask = () => asked.make([photo, mask], new AbortController().signal), fault = new TypeError('There is no such part.');
+  vi.mocked(clearAway).mockRejectedValueOnce(fault).mockRejectedValueOnce(undefined).mockRejectedValueOnce(new NoAnswer('No finder is asked here.'));
+  const [broken, unnamed, refused, whole] = [await ask(), await ask(), await ask(), await ask()];
+  expect([broken.value.isFilled, broken.blocks, broken.broke]).toEqual([false, [], fault]);
+  expect([unnamed.value.isFilled, unnamed.blocks, unnamed.broke instanceof Error]).toEqual([false, [], true]);
+  expect([refused.value.isFilled, 'broke' in refused, whole.value.isFilled, 'broke' in whole]).toEqual([false, false, true, false]);
 });
 
 it('asks a model that does not run once, goes on without it and says so', async () => {
