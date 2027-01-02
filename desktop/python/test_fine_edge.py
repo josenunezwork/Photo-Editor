@@ -138,7 +138,7 @@ class LastStep(unittest.TestCase):
         one._cover, one._row = zlib.compress(eight_bit(self.found)), {'width': self.photo.shape[1], 'height': self.photo.shape[0], 'why': '', 'doubt': doubt, 'rim': [OLD_RIM], 'isSettled': is_settled, 'box': None}
         return one
 
-    def test_in_a_set_each_photo_waits_for_room_and_one_that_found_none_is_to_be_looked_at(self):
+    def test_in_a_set_each_photo_waits_for_room_and_when_stayed_out_it_is_said_once_per_set(self):
         with mock.patch.object(sets, '_opened', lambda path: self.photo):
             one = self.of_a_set(f'Two looks at it agree on only 90 %. {OLD_RIM}')
             np.testing.assert_array_equal(one.thing()[0][..., 3].max(), 255)
@@ -150,11 +150,20 @@ class LastStep(unittest.TestCase):
             self.assertEqual((one.cut.ok, one._row['doubt']), (False, OLD_RIM))
             self.edge = {'by': 'mask', 'why': 'No room now.', 'isPassing': True, 'isSame': False}
             fine_edge._drawn.clear()
-            one = self.of_a_set('')
-            np.testing.assert_array_equal(one.cut[..., 3], eight_bit(self.found))
-            self.assertEqual((one.cut.ok, 'No room now.' in one.cut.why, len(self.asked)), (False, True, 3))
+            one, two = self.of_a_set(''), self.of_a_set('', True)
+            two.name = 'disc-2.png'
+            told = set()
+            one._among = two._among = [one, two]
+            one._edge_told = two._edge_told = told
+            self.said.truncate(0)
+            self.said.seek(0)
+            cut_one, cut_two = one.cut, two.cut
+            np.testing.assert_array_equal(cut_one[..., 3], eight_bit(self.found))
+            self.assertEqual((cut_one.ok, 'No room now.' in cut_one.why, one._row['doubt'], len(self.asked)), (True, True, '', 4))
             # A pale face of it that only its light told from the ground: the networks would open it again.
-            self.assertEqual((self.of_a_set('', True).cut.ok, self.asked[3]['settled']), (False, True))
+            self.assertEqual((cut_two.ok, 'No room now.' in cut_two.why, two._row['doubt'], self.asked[3]['settled']), (True, True, '', True))
+            # Printed once for the set, not once per photo, and edge_notes gives it once.
+            self.assertEqual((self.said.getvalue().count('No room now.'), sets.edge_notes([one, two])), (1, ['No room now.']))
 
 
 if __name__ == '__main__':

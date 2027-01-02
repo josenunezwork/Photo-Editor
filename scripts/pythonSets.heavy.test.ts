@@ -15,7 +15,7 @@ import { canTestDesk, lacksDesk } from '../desktop/scripts/pydesk/lockedPython';
 
 /** A change of any of these chooses this test (`scripts/test-heavy.mjs`). */
 const SETS = [
-  'desktop/scripts/askHarness/pyDeskOneLook.ts', 'desktop/scripts/askHarness/pyDeskSets.ts', 'desktop/scripts/askHarness/pyDeskLayered.ts', 'desktop/scripts/askHarness/pyDeskBoxes.ts', 'desktop/scripts/askHarness/knowAside.ts',
+  'desktop/scripts/askHarness/pyDeskOneLook.ts', 'desktop/scripts/askHarness/pyDeskTools.ts', 'desktop/scripts/askHarness/pyDeskSets.ts', 'desktop/scripts/askHarness/pyDeskLayered.ts', 'desktop/scripts/askHarness/pyDeskBoxes.ts', 'desktop/scripts/askHarness/knowAside.ts',
   'desktop/python/cg/sets.py', 'desktop/python/cg/one_look.py', 'desktop/python/cg/layered.py', 'desktop/python/cg/variants.py',
   'desktop/scripts/askHarness/pyDeskEdge.ts', 'desktop/scripts/askHarness/fineEdge/finerEdge.ts', 'desktop/scripts/askHarness/fineEdge/edgeHost.ts', 'desktop/python/cg/fine_edge.py', 'desktop/python/finer_edge.py',
 ];
@@ -29,8 +29,9 @@ it.runIf(canTestDesk(lacksDesk() ?? (hasModel ? null : 'The cut-out model is not
   expect(SETS.filter((file) => !existsSync(file))).toEqual([]);
   const { stdout } = await promisify(execFile)('npx', ['vite-node', SETS[0]!], { timeout: 170_000 }), { cards, look } = JSON.parse(stdout) as Said;
   expect([look.photos.length, look.left]).toEqual([7, []]);
+  const EDGE = /^(?:drawn|Its edge is that of the mask and may be finer another time: the networks that draw it stayed out, for (?:another large model is in memory on this Mac|this Mac has too little free memory now)\.)$/u;
   for (const { edge, fills, foot, ground } of look.photos) {
-    if (thisMac.lacks() === null) expect(edge).toMatch(/^drawn$|too little free memory/u);
+    if (thisMac.lacks() === null) expect(edge).toMatch(EDGE);
     expect(Math.abs(fills / 0.7 - 1)).toBeLessThan(0.02);
     expect(Math.abs(foot - 0.86 * 1200)).toBeLessThanOrEqual(2);
     expect(ground).toEqual([0x2f, 0x9e, 0x6e, 255]);

@@ -26,11 +26,14 @@ it.runIf(canCut)('cuts out a sample photo for a cell, and works it out once', as
   const { stdout } = await promisify(execFile)('npx', ['vite-node', DESK[0]!], { timeout: 170_000 }), { again, cut } = JSON.parse(stdout) as Record<'cut' | 'again', { readonly why: string | null; readonly printed: string; readonly calls: readonly { readonly tool: string; readonly isKept: boolean; readonly isPassing?: boolean }[] }>;
   expect([cut.why, again.why]).toEqual([null, null]);
   expect(cut.calls).toMatchObject([{ tool: 'cutout', isKept: false }, { tool: 'edge', isKept: false }]);
-  // As large as the photo, float, from 0 to 1, and the mug is about a quarter of it. Before it stands one line at most: that this Mac has only the smaller model, or too little memory for the networks of the edge.
-  expect(cut.printed).toMatch(/^(?:cg\.cutout: (?:This Mac has only the smaller|Its edge is that of the mask) [^\n]*\n)?\[True, 'float32', 0\.0, 1\.0, 0\.2/u);
-  // An edge for which there was no memory is asked for again.
-  expect(again.calls.slice(0, 2)).toMatchObject([{ tool: 'cutout', isKept: true }, { tool: 'edge', isKept: cut.calls[1]!.isPassing !== true }]);
-  expect(again.printed).toMatch(/^True\n/u);
+  const STAYED_OUT = 'cg\\.cutout: Its edge is that of the mask and may be finer another time: the networks that draw it stayed out, for (?:another large model is in memory on this Mac|this Mac has too little free memory now)\\.\\n';
+  // As large as the photo, float, from 0 to 1, and the mug is about a quarter of it. Before it stand at most the smaller-model notice and then the stayed-out edge notice, in that order.
+  expect(cut.printed).toMatch(/^(?:cg\.cutout: This Mac has only the smaller of the app’s two cut-out models\.[^\n]*\n)?(?:cg\.cutout: Its edge is that of the mask and may be finer another time: the networks that draw it stayed out, for (?:another large model is in memory on this Mac|this Mac has too little free memory now)\.\n)?\[True, 'float32', 0\.0, 1\.0, 0\.2/u);
+  // An edge that stayed out is asked for again; if room opened between the two cells, the second cut has the finer edge and differs from the first.
+  const wasPassing = cut.calls[1]!.isPassing === true, isStillPassing = again.calls[1]!.isPassing === true;
+  expect(cut.printed.includes('the networks that draw it stayed out')).toBe(wasPassing);
+  expect(again.calls.slice(0, 2)).toMatchObject([{ tool: 'cutout', isKept: true }, { tool: 'edge', isKept: !wasPassing }]);
+  expect(again.printed).toMatch(new RegExp(`^${isStillPassing ? STAYED_OUT : ''}${wasPassing && !isStillPassing ? '(?:True|False)' : 'True'}\\n`, 'u'));
 });
 
 it.runIf(canCut)('takes the old ground out of the rim of sample photos on any new ground, and leaves the rest as it is', async () => {

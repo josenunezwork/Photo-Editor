@@ -9,7 +9,6 @@ import { findNamedThing, MOST_PLACES, readThingName, type NamedThing, type WordO
 import { findKeepable } from '../ask/askKeepable';
 import { ToldFailure, type DeskAnswer, type DeskTools, type Place } from '../pydesk/deskToolsPort';
 import { openBox } from './boxPort';
-import { thisMac } from './fineEdge/edgeHost';
 import { deskBoxes } from './pyDeskBoxes';
 import { deskCutter, type DeskCut } from './pyDeskCutter';
 import { DRAWING_TOOLS } from './pyDeskDrawings';
@@ -101,5 +100,5 @@ export function deskTools(masks: string, byWords: FinderByWords | null = null, o
   };
 }
 
-/** The same for a trial of the real thing, whose answer and seconds must not hang on what else runs on this Mac: no other program's model is in the way of the edge, and nobody waits for room. Whether the memory is there is asked all the same. */
-export const trialTools = (masks: string, byWords: FinderByWords | null = null): DeskTools => deskTools(masks, byWords, openBox, edgeTool({ ...thisMac, others: () => Promise.resolve(0) }, { left: 0 }));
+/** The same for a trial of the real thing, which must not wait for room in a set: with 0 left the networks stay out at once while another large model is in memory or free memory is short, and `isPassing` says so. */
+export const trialTools = (masks: string, byWords: FinderByWords | null = null): DeskTools => deskTools(masks, byWords, openBox, edgeTool(undefined, { left: 0 }));

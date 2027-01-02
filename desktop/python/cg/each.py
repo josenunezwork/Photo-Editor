@@ -14,7 +14,7 @@ from PIL import Image
 from . import link, selfcheck
 from .pictures import picture
 from .seeing import NothingFound
-from .sets import Named, Photo, Several, hidden, keep_account, laid_down, listed, mark_of, marks_now, once_each, set_of
+from .sets import Named, Photo, Several, edge_notes, hidden, keep_account, laid_down, listed, mark_of, marks_now, once_each, set_of
 from .told import WrongCall, told
 
 ALIKE, ALIKE_BY_CHECK = 3, 8
@@ -186,7 +186,7 @@ class Texts:
     """What the photos wrote into texts that they share, by the name of the photo. Where the file was written anew after that it is gone, and no error says so."""
 
     def __init__(self):
-        self._rows = {}
+        self._rows, self.notes = {}, []
 
     @staticmethod
     def _has(path, name):
@@ -204,6 +204,7 @@ class Texts:
             gone = [name for name in names if not self._has(path, name)] if os.path.isfile(path) else []
             if gone:
                 yield f'{path} no longer has what was written there for {listed(gone)}: the file was written anew after that.'
+        yield from self.notes
 
 
 def _results(one, made, since):
@@ -313,6 +314,7 @@ def each(photos, work):
         print(f'cg.each: {said} For all of them open it with "a", or write it once behind cg.each.')
     there, given = _files(), {one for one in made if isinstance(one, str)}
     own = {path for n in done for path in wrote[n] if path in there and (path in given or not _is_scratch(path))}
+    texts.notes = edge_notes(some)
     keep_account('each', account, [f'look at {name}: {why}' for name, why in looks.items()], texts, faults=faults, marks=looks, of=of, gave=made,
                  files={path: there[path] if _is_of_one(path) or writers[path] == 1 else None for path in own})
     return made

@@ -86,7 +86,7 @@ class Photo:
 
     def __init__(self, name, path, doubt='', nth=None):
         """`nth`: of photos that are called alike, which of them it is."""
-        self.name, self.doubt, self._nth, self._among = name, doubt, nth, [self]
+        self.name, self.doubt, self._nth, self._among, self._edge_told = name, doubt, nth, [self], set()
         self._lies(path)
 
     def _lies(self, path):
@@ -145,21 +145,18 @@ class Photo:
         return mask
 
     def _edge(self):
-        """Its mask after the last step of each cut-out. What was said of the old edge counts no more where there is a new one that lies elsewhere; and where there was no room for
-        that, somebody has to look whether the edges of the set go together. In a picture that was made here the edge is known."""
+        """Its mask after the last step of each cut-out. What was said of the old edge counts no more where there is a new one that lies elsewhere; in a picture that was made here the edge is known."""
         if self._path in _covers:
             return Edge(self.mask())
         if self._fine is None:
             mask, row = self.mask(), self._row
             edge = finer(self.img, mask, is_settled=row['isSettled'], waits=True, said=' '.join(row['rim']))
-            self._fine = zlib.compress(np.rint(edge.mask * 255).astype(np.uint8), 1), edge.is_drawn
+            self._fine = zlib.compress(np.rint(edge.mask * 255).astype(np.uint8), 1), edge.is_drawn, edge.why, edge.is_passing
             if edge.is_drawn:
                 for one in set(row['rim']).difference(edge.still):
                     row['doubt'] = ' '.join(row['doubt'].replace(one, '').split())
-            elif edge.is_passing:
-                row['doubt'] = f'{row["doubt"]} {edge.why}'.strip()
-        cover, is_drawn = self._fine
-        return Edge(np.frombuffer(zlib.decompress(cover), np.uint8).reshape(self.img.shape[:2]) / np.float32(255), is_drawn)
+        cover, is_drawn, why, is_passing = self._fine
+        return Edge(np.frombuffer(zlib.decompress(cover), np.uint8).reshape(self.img.shape[:2]) / np.float32(255), is_drawn, why, is_passing)
 
     def thing(self, img=None):
         """What stands in it on clear ground, with its own colors at the rim, cut to its place; and that place, as two slices. `img`: the photo in another light."""
@@ -170,7 +167,11 @@ class Photo:
     @property
     def cut(self):
         """What stands in it, as cg.cutout gives it."""
-        made = said_if_soft(cut_along(self.img, self._edge(), True, '', False, False))
+        edge = self._edge()
+        tell_edge = not (edge.is_passing and edge.why in self._edge_told)
+        if edge.is_passing and edge.why:
+            self._edge_told.add(edge.why)
+        made = said_if_soft(cut_along(self.img, edge, True, '', False, False, tell_edge=tell_edge))
         doubt = self._row and (self._row['why'] or self._row['doubt'])
         if doubt:
             made.ok, made.sure, made.why = False, False, ' '.join(filter(None, [f'{doubt.rstrip(".")}.', made.why]))
@@ -221,6 +222,11 @@ class Account:
         # The app cuts a long sentence, and no name may be behind the cut.
         first = f'Look at {", ".join(self.marks)}. ' if len(self.marks) > 1 and len(listed(said)) > MOST_LETTERS else ''
         return {'tool': self.tool, 'line': self.line, 'check': 'look', 'why': f'{first}{listed(said)}.', 'at': None, 'numbers': {}, 'certain': bool(self.faults)} if said else {}
+
+
+def edge_notes(photos):
+    """What the edge networks said once for a set where they stayed out, not once per photo."""
+    return list(dict.fromkeys(one._fine[2] for one in photos if one._fine and one._fine[3] and one._fine[2]))
 
 
 def once_each(*whys):
@@ -436,9 +442,11 @@ def set_of(some):
         none = Several()
         none.left = left
         keep_account('photos', none, [])
+    told = set()
     for one in made:
         if len(one._among) == 1:
             one._among = made
+            one._edge_told = told
     return made
 
 

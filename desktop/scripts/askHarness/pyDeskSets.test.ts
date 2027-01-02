@@ -44,9 +44,12 @@ describe.runIf(canTestDesk())('a set of photos', () => {
   // By color alone the pale parts of the lamp and the shoe are lost; a second finder would have seen them.
   const byColor = knowBy(seenIn), know = vi.fn<SetHands['know']>(async (...given) => ({ ...await byColor(...given), isSeenTwice: true }));
   /** The networks draw nothing but where a test lets them, and then a little less of all. */
-  const drawn = vi.fn((_isSettled: unknown) => false), edge: NamedTool = (args, [photo]) => ({
+  const drawn = vi.fn((_isSettled: unknown): boolean | string => false), edge: NamedTool = (args, [photo]) => ({
     args,
-    make: ([of, cover]) => { const draws = drawn(args.settled); return Promise.resolve({ value: { by: draws ? 'networks' : 'mask', why: '', isPassing: false, isSame: false, still: [] }, blocks: draws ? [maskIn(asPicture(of!), cover!).data.map((value) => Math.min(value, 250))] : [] }); },
+    make: ([of, cover]) => {
+      const outcome = drawn(args.settled), draws = outcome === true, why = typeof outcome === 'string' ? outcome : '';
+      return Promise.resolve({ value: { by: draws ? 'networks' : 'mask', why, isPassing: Boolean(why), isSame: false, still: [] }, blocks: draws ? [maskIn(asPicture(of!), cover!).data.map((value) => Math.min(value, 250))] : [], isPassing: Boolean(why) });
+    },
     sizes: ({ by }) => (by === 'networks' ? [photo!.width * photo!.height] : []),
   });
   let at = '', desk: PyDesk;
@@ -179,6 +182,24 @@ one = cg.photos({'mug': np.ascontiguousarray(seven['product-mug'][:, 3:])})
 first = one[0].cut
 say(cut=[first.is_drawn, first.why, int(first[..., 3].max())], same=[int(one[0].cut[..., 3].max()), len(cg.same(one, **how).left)])`);
     expect([cut, same, drawn.mock.calls]).toEqual([[true, lit, 250], [250, 0], [[true]]]);
+  });
+
+  it('says once per set when the edge networks stay out, not once per photo', async () => {
+    const busy = 'Its edge is that of the mask and may be finer another time: the networks that draw it stayed out, for another large model is in memory on this Mac.';
+    drawn.mockImplementation(() => busy);
+    try {
+      const { finished, printed, why } = await desk.run(`
+pair = {f'{name} edge': np.ascontiguousarray(seven[name][:, 5:]) for name in ('product-mug', 'product-bowl', 'product-vase')}
+look = cg.same(pair, **how)
+say(doubts=[one.doubt for one in look])
+cg.finish(look, 'One look.')`);
+      expect(why).toBeNull();
+      const lines = printed.trim().split('\n'), { doubts } = JSON.parse(lines.at(-1)!) as { doubts: string[] };
+      expect(doubts).toEqual(['', '', '']);
+      expect(lines.filter((line) => line.includes(busy))).toHaveLength(1);
+      expect(finished?.note.split(busy)).toHaveLength(2);
+      expect(finished?.note).not.toMatch(/product-(?:mug|bowl|vase) edge/u);
+    } finally { drawn.mockImplementation(() => false); }
   });
 
   it('reckons what is usual without a cut-out that lost a part', async () => {

@@ -14,7 +14,7 @@ from .layout import in_it
 from .pictures import GIVEN, PHOTOS, Unreadable, finished_picture, names_here, picture, said_shape, save
 from .rounds import asked_in_rounds
 from .seeing import NothingFound
-from .sets import Named, Several, keep_account, look_at, marks_now, once_each, photo_of, standing, standing_free
+from .sets import Named, Several, edge_notes, keep_account, look_at, marks_now, once_each, photo_of, standing, standing_free
 from .told import WrongCall, told
 
 ACROSS, MOST_FILE, IS_LAYERED = 1024, 480 * 1024 * 1024, re.compile(r'\.ps[db]$', re.I)
@@ -94,7 +94,7 @@ class Layered:
     """An existing layered file. What is done to it is done at once to a copy in memory; the file itself stays as it is."""
 
     def __init__(self, name, data):
-        self.name, self._data, self._saved, self._unsure = name, data, (None, None), {}
+        self.name, self._data, self._saved, self._unsure, self._edge_notes = name, data, (None, None), {}, []
         if not data:
             raise Unreadable(name, 'is empty')
         try:
@@ -109,7 +109,7 @@ class Layered:
     def __deepcopy__(self, memo):
         # Its bytes are never changed, only exchanged.
         memo[id(self)] = made = object.__new__(Layered)
-        made.name, made._data, made._saved, made._unsure = self.name, self._data, self._saved, dict(self._unsure)
+        made.name, made._data, made._saved, made._unsure, made._edge_notes = self.name, self._data, self._saved, dict(self._unsure), list(self._edge_notes)
         made._take({'width': self.width, 'height': self.height, 'layers': self._told, 'undrawn': self._undrawn})
         return made
 
@@ -165,6 +165,10 @@ class Layered:
             self._unsure[name] = f'{one.name}: {doubt}' if doubt else ''
             if doubt:
                 print(f'{self.name}: look at “{name}”: {_said(doubt)}')
+        for note in edge_notes(photos.values()):
+            if note not in self._edge_notes:
+                self._edge_notes.append(note)
+                print(f'{self.name}: {note}')
         return made
 
     def _change(self, value, moves, pictures):
@@ -246,8 +250,8 @@ class Layered:
             raise WrongCall(f'a plain name that ends in {ending}, such as "result{ending}", not {name!r}.')
         lay_file(name, self._data)
         self._saved = name, self._data
-        if self._undrawn or self.doubt or any(name in one.made for one in standing()):
-            keep_account('layered', Several([Named(name, '')]), [f'look at {name}: {self.doubt}'] if self.doubt else [], [self._not_drawn()] if self._undrawn else [])
+        if self._undrawn or self.doubt or self._edge_notes or any(name in one.made for one in standing()):
+            keep_account('layered', Several([Named(name, '')]), [f'look at {name}: {self.doubt}'] if self.doubt else [], [*([] if not self._undrawn else [self._not_drawn()]), *self._edge_notes])
         return name
 
     def files(self):

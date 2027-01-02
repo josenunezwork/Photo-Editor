@@ -19,8 +19,8 @@ And the mask that a program draws itself has the edge that it is meant to have: 
   where both cut-out models had their say and the network is the third: then nobody has to look any more whether something solid is a hole, nor at a part that only one of the two saw, and the rim is not checked once more. What lies beside the thing,
   a mark that may be meant in its place, something small on a hair, thin parts in the color of the ground, gaps that were filled, and a place that is open and may be a pale part are told in all three: the first are not the network's to know, what is
   narrower than its line may part it cannot tell, and a pale dial it takes for the ground, too. Of the area that the cutter had opened wrongly in 232 drawn things it saw four fifths as open.
-- *Room.* The networks stay out while another large model is in memory; those of the desk itself leave first. One photo keeps the mask's edge then, and the person is told that it may be finer another time. In a set each photo waits, ten minutes for
-  all of them together, for its edges are to be of one hand; if it waited in vain, somebody is asked to look.
+- *Room.* The networks stay out while another large model is in memory; those of the desk itself leave first. One photo keeps the mask's edge then, and the person is told that it may be finer another time. In a set each photo waits, fifteen seconds for
+  all of them together, so a set is not held up behind an idle model of another program; if it waited in vain, the mask's own edge is used and that is said once for the set, not once per photo.
 
 **What must hold.** All lengths are shares of the longer side of the thing with a little room around it.
 

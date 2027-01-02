@@ -1,9 +1,12 @@
 /** What the desk's last step of a cut-out asks for and gives back; the networks are played by a stand-in. The step itself: fineEdge/finerEdge.test.ts. */
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 
 import type { DeskPicture } from '../pydesk/deskToolsPort';
-import type { EdgeHost } from './fineEdge/edgeHost';
+import { thisMac, type EdgeHost } from './fineEdge/edgeHost';
 import { edgeTool } from './pyDeskEdge';
+import { trialTools } from './pyDeskTools';
 
 /** Seven wide, so that the packed mask has a pixel more in each row. */
 const WIDE = 7, HIGH = 5, signal = new AbortController().signal;
@@ -53,6 +56,29 @@ it('tells which doubt about the line of the mask holds for the new edge as well,
     return (await edgeTool(mends)({ own: false, said: `It is small. ${strip}`, settled: true, waits: false }, [paper, mask])!.make([paper, mask], signal)).value.still;
   };
   expect([await still(80, false), await still(72, false), await still(80, true)]).toEqual([[strip], [], []]);
+});
+
+it('keeps the guard against another large model in trialTools, and waits for no room there', async () => {
+  const others = vi.spyOn(thisMac, 'others').mockResolvedValue(1);
+  const lacks = vi.spyOn(thisMac, 'lacks').mockReturnValue(null);
+  const isSound = vi.spyOn(thisMac, 'isSound').mockReturnValue(true);
+  const freeBytes = vi.spyOn(thisMac, 'freeBytes').mockReturnValue(64e9);
+  const realDraw = vi.spyOn(thisMac, 'draw').mockImplementation(draw);
+  const tools = trialTools(join(tmpdir(), 'no-masks'));
+  try {
+    draw.mockClear();
+    const call = tools.more!.edge!({ own: false, said: '', settled: false, waits: true }, [photo, packed])!;
+    const stayed = await call.make([photo, packed], signal);
+    expect(stayed).toMatchObject({ value: { by: 'mask', why: expect.stringContaining('another large model') as string, isPassing: true }, blocks: [], isPassing: true });
+    expect([realDraw.mock.calls.length, others.mock.calls.length]).toEqual([0, 1]);
+    others.mockResolvedValue(0);
+    const drew = await call.make([photo, packed], signal);
+    expect(drew).toMatchObject({ value: { by: 'networks', isPassing: false }, isPassing: false });
+    expect(realDraw.mock.calls.length).toBe(1);
+  } finally {
+    tools.close();
+    for (const spy of [others, lacks, isSound, freeBytes, realDraw]) spy.mockRestore();
+  }
 });
 
 it('is no call of it with another mask, or without the four answers it needs', () => {

@@ -13,7 +13,7 @@ from .layout import in_it, sized
 from .pictures import ENDINGS, GIVEN, finished_picture, names_here
 from .rows import left_over, naming, put_in, rows_in
 from .seeing import NothingFound
-from .sets import Named, Photo, Several, keep_account, look_at, marks_now, once_each, photo_of, photos_in, standing_free, unread
+from .sets import Named, Photo, Several, edge_notes, keep_account, look_at, marks_now, once_each, photo_of, photos_in, standing_free, unread
 from .told import WrongCall, told
 
 MOST_ROWS, MOST_IN_A_CALL, MOST_PIXELS, MOST_BYTES, MOST_TOLD, MOST_LETTERS = 1000, 60, 120_000_000, 400_000_000, 20, 4000
@@ -124,7 +124,7 @@ def _photos_of(rows, pairs, pictures, edge):
             looks[name] = f'Look at the cut-out of {one.name}: {doubt}'
         by = edge / max(img.shape[:2])
         made[name] = sized(img, max(1, round(img.shape[1] * by)), max(1, round(img.shape[0] * by))) if by < 1 else np.array(img)
-    return made, why, looks
+    return made, why, looks, edge_notes(wanted.values())
 
 
 def _calls(rows, columns, photos, size, wrong):
@@ -209,11 +209,11 @@ def variants(card, rows, put=None, name=None, sizes=None, files=('psd', 'jpg')):
     for one in [*table.says, *over.notes, *(f'{one}.' for one in [*over.faults, *over.looks])]:
         print(f'cg.variants: {one}')
     edge = 2 * max([found['width'], found['height'], *(int(side) for one in formats for side in one.split('x'))])
-    photos, why, looks = _photos_of(table.sound, pairs, table.pictures, edge)
+    photos, why, looks, edges_said = _photos_of(table.sound, pairs, table.pictures, edge)
     takes, plan = [one['column'] for one in pairs if one['kind'] == 'photo'], {one['layer']: one['column'] for one in pairs}
     # Without a picture of each, the layered files can be made of a card that only Photoshop can draw.
     layered = [one['layer'] for one in pairs if one['kind'] == 'photo'] if found['undrawn'] and kinds == ['psd'] and not formats else None
-    made, left, notes, names, stayed, undrawn, cannot = [], [], [], [], {}, 0, '; '.join(found['undrawn'][:4])
+    made, left, notes, names, stayed, undrawn, cannot = [], [], list(edges_said), [], {}, 0, '; '.join(found['undrawn'][:4])
     with ThreadPoolExecutor() as side_by_side:
         for start, end, some in _calls(rows, takes, photos, len(data), table.wrong):
             facts, strip = pictures_strip(list(some.items())) if some else ([], None)
@@ -262,6 +262,6 @@ def variants(card, rows, put=None, name=None, sizes=None, files=('psd', 'jpg')):
     for one in _listed(sentences):
         print(f'cg.variants: {one}.')
     doubts = [*over.looks, *_listed({sentence: names for sentence, names in sentences.items() if IS_NO_DOUBT not in sentence})]
-    keep_account('variants', out, doubts, [*table.says, *over.says, *(f'{one}.' for one in _listed(stayed)), *(notes[-1:] if undrawn else [])], over.faults,
+    keep_account('variants', out, doubts, [*table.says, *over.says, *(f'{one}.' for one in _listed(stayed)), *edges_said, *(notes[-1:] if undrawn else [])], over.faults,
                  {one.name: once_each(*(why for why in one.told if IS_NO_DOUBT not in why and why not in stayed)) for one in out}, {file: one.name for one in out for file in one.files})
     return out
