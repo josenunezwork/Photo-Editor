@@ -186,17 +186,17 @@ it('fills a hole split across multiple grounds deterministically on an odd photo
     }) as NonNullable<ToolPorts['fill']>,
     {
       steps: {
-        grounds: (image: Pixels, roles: Uint8Array, into: Uint8Array | null) => {
+        grounds: (image, roles, into) => {
           const own = new Uint8Array(roles.length);
           for (let p = 0; p < roles.length; p += 1) own[p] = Math.floor(p / image.width) < Math.floor(image.height / 2) ? 1 : 2;
-          return Promise.resolve({ own, state: (into ?? roles).slice(), data: null });
+          return Promise.resolve({ own, state: (into ?? roles).slice() });
         },
         smooth: () => Promise.resolve(null),
       } satisfies GroundSteps,
     },
   );
-  const run1 = await filledIn(source, source, mark, stays, { isApart: true, isExact: false, isLit: true, way: 'foot' }, multiFill, new AbortController().signal, held, null);
-  const run2 = await filledIn(source, source, mark, stays, { isApart: true, isExact: false, isLit: true, way: 'foot' }, multiFill, new AbortController().signal, held, null);
+  const run1 = await filledIn(source, source, mark, stays, { isApart: true, isLit: true, way: 'foot' }, multiFill, new AbortController().signal, held, null);
+  const run2 = await filledIn(source, source, mark, stays, { isApart: true, isLit: true, way: 'foot' }, multiFill, new AbortController().signal, held, null);
   if (!run1 || run1 === 'same' || !run2 || run2 === 'same') throw new Error('expected filled result');
   expect(source.data).toEqual(before);
   expect(run1.isParted).toBe(true);

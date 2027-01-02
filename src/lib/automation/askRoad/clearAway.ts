@@ -162,7 +162,7 @@ export async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: 
     // Now that the light is right the lines are drawn, and then each ground goes on from its own side.
     const apart = before && await fill.steps?.grounds(image, seen, roles, signal), work: Pixels = apart?.data ? { ...image, data: apart.data } : image, state = apart?.state ?? roles.slice(), soft = Math.max(3, Math.round(SEAM * Math.max(photo.width, photo.height)));
     for (const ground of apart ? [...groundsIn(state, apart.own), 0] : [0]) {
-      let own: Uint8Array, hasHole = false;
+      let own: Uint8Array<ArrayBuffer>, hasHole = false;
       if (ground && apart) {
         const len = state.length, apOwn = apart.own;
         own = new Uint8Array(len);

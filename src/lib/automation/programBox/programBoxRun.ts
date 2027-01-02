@@ -82,11 +82,14 @@ export async function runProgramInBox(port: ProgramBoxPort, { desk, folder, fron
     isOurs = answer.failed !== 'busy';
     for (;;) {
       if (signal?.aborted) throw new ProgramBoxError('cancelled');
-      if (answer.failed !== null) throw new ProgramBoxError(answer.failed);
-      let frame: ReturnType<typeof readBoxFrame> | null = readBoxFrame(answer.frame);
+      let current = answer;
       answer = null;
+      if (current === null) throw new ProgramBoxError('reply');
+      if (current.failed !== null) throw new ProgramBoxError(current.failed);
+      let frame: ReturnType<typeof readBoxFrame> | null = readBoxFrame(current.frame);
+      current = null;
       const { header } = frame;
-      let { payload } = frame;
+      let payload: Uint8Array | null = frame.payload;
       frame = null;
       const printed = plainBoxWords(header.printed, PROGRAM_BOX_LIMITS.printedLength);
       if (header.say === 'done') return { results: results.finish(), answer: checkAnswer(header.answer), printed };

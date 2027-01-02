@@ -264,7 +264,7 @@ function thinOff(body: Uint8Array, core: Uint8Array, size: Size, px: number): Ui
   const least = (half + 1) ** 2;
   const pxSq = px * px;
   const off = new Uint8Array(total);
-  let stack: Int32Array | null = null;
+  let stack: Int32Array = new Int32Array(0);
   let sp = 0;
   for (let p = 0; p < total; p += 1) {
     if (body[p]) {
@@ -273,9 +273,8 @@ function thinOff(body: Uint8Array, core: Uint8Array, size: Size, px: number): Ui
       if (nearFar > least) {
         if (nearFar > pxSq) {
           off[p] = 2;
-          if (stack === null) stack = new Int32Array(Math.min(total, Math.max(4096, width)));
-          else if (sp === stack.length) {
-            const next = new Int32Array(Math.min(total, stack.length * 2));
+          if (sp === stack.length) {
+            const next = new Int32Array(stack.length === 0 ? Math.min(total, Math.max(4096, width)) : Math.min(total, stack.length * 2));
             next.set(stack);
             stack = next;
           }
@@ -287,7 +286,7 @@ function thinOff(body: Uint8Array, core: Uint8Array, size: Size, px: number): Ui
       }
     }
   }
-  if (stack === null) return null;
+  if (sp === 0) return null;
   while (sp > 0) {
     sp -= 1;
     const p = stack[sp]!;
