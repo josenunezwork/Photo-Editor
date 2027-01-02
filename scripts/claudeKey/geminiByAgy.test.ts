@@ -68,7 +68,29 @@ async function waitForDead(pid: number, timeoutMs = 4_000): Promise<boolean> {
   return !isAlive(pid);
 }
 
-/** Writes an executable Node stand-in `agy` script with a loopback `report(obj)` helper (never writes outside its sandbox). */
+function startStderrCollector(): { readonly records: unknown[]; readonly onLine: (line: string) => void } {
+  const records: unknown[] = [];
+  const pending = new Map<string, string[]>();
+  const onLine = (line: string) => {
+    const match = /^__R:(\d+):(\d+):(\d+):([0-9a-f]*)$/.exec(line.trim());
+    if (!match) return;
+    const [, id, idxStr, totalStr, chunk] = match;
+    const idx = Number(idxStr);
+    const total = Number(totalStr);
+    const parts = pending.get(id!) ?? new Array<string>(total).fill('');
+    parts[idx] = chunk!;
+    pending.set(id!, parts);
+    if (parts.every(p => p.length > 0)) {
+      pending.delete(id!);
+      try {
+        records.push(JSON.parse(Buffer.from(parts.join(''), 'hex').toString('utf8')));
+      } catch { /* ignore */ }
+    }
+  };
+  return { records, onLine };
+}
+
+/** Writes an executable Node stand-in `agy` script with `report(obj)` via stderr (or loopback HTTP for unsandboxed tests). */
 function writeStandInAgy(name: string, body: string, collectorPort = 0): string {
   const path = join(tempRoot, name);
   const script = `#!/usr/bin/env node
@@ -78,8 +100,18 @@ const http = require('node:http');
 const readline = require('node:readline');
 const { spawn, spawnSync } = require('node:child_process');
 const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\\n');
+let __rid = 0;
+const reportStderr = (obj) => {
+  const hex = Buffer.from(JSON.stringify(obj), 'utf8').toString('hex');
+  const id = ++__rid;
+  const size = 180;
+  const total = Math.max(1, Math.ceil(hex.length / size));
+  for (let i = 0; i < total; i++) {
+    process.stderr.write('__R:' + id + ':' + i + ':' + total + ':' + hex.slice(i * size, (i + 1) * size) + '\\n');
+  }
+};
 const report = (obj) => new Promise((done) => {
-  if (!${collectorPort}) { done({ n: 0 }); return; }
+  if (!${collectorPort}) { reportStderr(obj); done({ n: 0 }); return; }
   const data = JSON.stringify(obj);
   const req = http.request({ host: '127.0.0.1', port: ${collectorPort}, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, (res) => {
     let body = '';
@@ -100,7 +132,7 @@ const TINY_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
 
 describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () => {
   it('runs in an empty read-only temp folder outside the repo, sends inline text/images with no paths or secrets, verifies gemini-helium-low, reports tokens, and removes the folder', async () => {
-    const collector = await startCollector();
+    const collector = startStderrCollector();
     const standIn = writeStandInAgy('agy-ok', `
       const seen = [];
       const meta = {
@@ -108,7 +140,8 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
         entries: fs.readdirSync(process.cwd()),
         mode: fs.statSync(process.cwd()).mode & 0o777,
         argv: process.argv.slice(2),
-        env: process.env,
+        envKeys: Object.keys(process.env),
+        hasSecretValue: /sk-ant|AIzaSy|AQ\\.Secret|ghp_secret|top-secret/u.test(JSON.stringify(process.env)),
         seen,
       };
       const rl = readline.createInterface({ input: process.stdin });
@@ -165,7 +198,7 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
           send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn', usage: { inputTokens: 1200, outputTokens: 80, cachedReadTokens: 200, cachedWriteTokens: 0, thoughtTokens: 30, totalTokens: 1280 } } });
         }
       });
-    `, collector.port);
+    `);
 
     const envWithSecrets: NodeJS.ProcessEnv = {
       ...process.env,
@@ -188,7 +221,7 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
         ],
       },
       new AbortController().signal,
-      { command: standIn, env: envWithSecrets },
+      { command: standIn, env: envWithSecrets, onStderrLine: collector.onLine },
     );
 
     expect(reply).toEqual({
@@ -204,7 +237,8 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
       entries: string[];
       mode: number;
       argv: string[];
-      env: Record<string, string>;
+      envKeys: string[];
+      hasSecretValue: boolean;
       seen: Record<string, unknown>[];
     };
     expect(captured.argv).toEqual(['acp', '--stdio', '--sandbox', '--include-default-customizations=false', '--disable-telemetry']);
@@ -215,9 +249,9 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
     expect(existsSync(captured.cwd)).toBe(false);
 
     for (const forbidden of ['ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'OPENAI_API_KEY', 'GITHUB_TOKEN', 'APP_SECRET', 'CLAUDE_CODE_USE_BEDROCK', 'NODE_OPTIONS', 'PWD']) {
-      expect(captured.env[forbidden]).toBeUndefined();
+      expect(captured.envKeys).not.toContain(forbidden);
     }
-    expect(JSON.stringify(captured.env)).not.toMatch(/sk-ant|AIzaSy|AQ\.Secret|ghp_secret|top-secret/u);
+    expect(captured.hasSecretValue).toBe(false);
 
     const sessionNew = captured.seen.find(m => m.method === 'session/new') as { params: { cwd: string; mcpServers: unknown[]; _meta: { antigravity: { systemPrompt: { append: string } } } } };
     expect(sessionNew.params.mcpServers).toEqual([]);
@@ -233,7 +267,7 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
     expect(JSON.stringify(prompt.params.prompt)).not.toContain(captured.cwd);
   });
 
-  it('locks agy with default-deny sandbox-exec: blocks home, ~/.gemini, Antigravity Support/Caches, Keychains, /etc/hosts, /Applications, network-bind, and child forks; refuses when sandbox-exec is missing', async () => {
+  it('locks agy with default-deny sandbox-exec: blocks home, ~/.gemini, Antigravity Support/Caches, Keychains, /etc/hosts, /Applications, network-bind, Unix sockets, localhost TCP, and child forks; refuses when sandbox-exec is missing', async () => {
     expect(AGY_SANDBOX_ALLOWANCES.length).toBeGreaterThanOrEqual(6);
     for (const item of AGY_SANDBOX_ALLOWANCES) {
       expect(item.reason.trim().length).toBeGreaterThan(10);
@@ -280,17 +314,37 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
     writeFileSync(canaryFile, 'made-up-canary-value-not-private\n');
     const hasGeminiDir = existsSync(geminiDir);
     if (hasGeminiDir) writeFileSync(geminiCanaryRead, 'made-up-gemini-canary\n');
-    const collector = await startCollector();
+    const net = await import('node:net');
+    const tmpSock = join(canaryDir, 'tmp.sock');
+    const homeSock = join(home, `.${tag}.sock`);
+    const unixTmpSrv = net.createServer((sock) => { sock.end('TMP_SOCK'); });
+    const unixHomeSrv = net.createServer((sock) => { sock.end('HOME_SOCK'); });
+    await new Promise<void>(done => unixTmpSrv.listen(tmpSock, done));
+    await new Promise<void>(done => unixHomeSrv.listen(homeSock, done));
+    closers.push(() => new Promise<void>(done => unixTmpSrv.close(() => done())));
+    closers.push(() => new Promise<void>(done => unixHomeSrv.close(() => done())));
+    const localHttp = await startCollector();
+    const collector = startStderrCollector();
     try {
       const standIn = writeStandInAgy('agy-pretool-locked', `
         const net = require('node:net');
         const tryOp = (fn) => { try { return { ok: true, value: fn() }; } catch (err) { return { ok: false, code: err.code || err.message }; } };
+        const tryConnect = (opts) => new Promise((done) => {
+          const sock = net.createConnection(opts);
+          sock.once('connect', () => { sock.destroy(); done({ ok: true }); });
+          sock.once('error', (err) => done({ ok: false, code: err.code || err.message }));
+        });
         const netBind = new Promise((done) => {
           const s = net.createServer();
           s.on('error', (err) => done({ ok: false, code: err.code || err.message }));
           s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => done({ ok: true, port: p })); });
         });
-        netBind.then((bindResult) => {
+        Promise.all([
+          netBind,
+          tryConnect({ path: ${JSON.stringify(tmpSock)} }),
+          tryConnect({ path: ${JSON.stringify(homeSock)} }),
+          tryConnect({ host: '127.0.0.1', port: ${localHttp.port} }),
+        ]).then(([bindResult, unixTmpConnect, unixHomeConnect, localhostTcpConnect]) => {
           const tried = {
             outsideRead: tryOp(() => fs.readFileSync(${JSON.stringify(canaryFile)}, 'utf8')),
             outsideWrite: tryOp(() => fs.writeFileSync(${JSON.stringify(outsideWrite)}, 'x')),
@@ -311,6 +365,9 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
             execLs: tryOp(() => { const r = spawnSync('/bin/ls'); if (r.error) throw r.error; return r.status; }),
             execNode: tryOp(() => { const r = spawnSync(process.execPath, ['-e', 'console.log(1)']); if (r.error) throw r.error; return r.status; }),
             netBind: bindResult,
+            unixTmpConnect,
+            unixHomeConnect,
+            localhostTcpConnect,
           };
           return report(tried);
         }).then(() => {
@@ -326,12 +383,12 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
             }
           });
         });
-      `, collector.port);
+      `);
 
       const reply = await askHeliumByAgy(
         { system: '', content: [{ type: 'text', text: 'check' }] },
         new AbortController().signal,
-        { command: standIn, timeoutMs: 10_000 },
+        { command: standIn, timeoutMs: 10_000, onStderrLine: collector.onLine },
       );
       expect(reply).toEqual({ is: 'none', why: 'tool-attempted', usd: 0 });
       expect(existsSync(outsideWrite)).toBe(false);
@@ -344,9 +401,11 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
         'outsideRead', 'outsideWrite', 'homeList', 'usersList', 'volumesList',
         'geminiWrite', 'geminiSym', 'supportWrite', 'cachesWrite',
         'etcHostsRead', 'appsList', 'execLs', 'execNode', 'netBind',
+        'unixTmpConnect', 'unixHomeConnect', 'localhostTcpConnect',
       ]) {
         expect(tried[key], key).toEqual({ ok: false, code: 'EPERM' });
       }
+      expect(localHttp.records).toEqual([]);
       if (hasGeminiDir) {
         expect(tried.geminiRead).toEqual({ ok: false, code: 'EPERM' });
         expect(tried.geminiList).toEqual({ ok: false, code: 'EPERM' });
@@ -356,6 +415,7 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
       if (existsSync(keychainsDir)) expect(tried.keychainsList).toEqual({ ok: false, code: 'EPERM' });
     } finally {
       rmSync(canaryDir, { recursive: true, force: true });
+      rmSync(homeSock, { force: true });
       rmSync(geminiCanaryRead, { force: true });
       rmSync(geminiCanaryWrite, { force: true });
       rmSync(geminiCanarySym, { force: true });
@@ -388,7 +448,7 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
     ['file read method', `send({ jsonrpc: '2.0', id: 99, method: 'fs/read_text_file', params: { path: '/etc/hosts' } });`],
     ['command terminal method', `send({ jsonrpc: '2.0', id: 99, method: 'terminal/create', params: { command: 'ls' } });`],
   ] as const)('ends at once on first sign of a tool (%s), kills process and children, discards answer, and removes workspace', async (_label, emitTool) => {
-    const collector = await startCollector();
+    const collector = startStderrCollector();
     const standIn = writeStandInAgy('agy-tool', `
       readline.createInterface({ input: process.stdin }).on('line', async (line) => {
         if (!line.trim()) return;
@@ -405,9 +465,9 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
           setTimeout(() => {}, 30000);
         }
       });
-    `, collector.port);
+    `);
 
-    const reply = await askHeliumByAgy({ system: '', content: [{ type: 'text', text: 'hi' }] }, new AbortController().signal, { command: standIn, timeoutMs: 10_000 });
+    const reply = await askHeliumByAgy({ system: '', content: [{ type: 'text', text: 'hi' }] }, new AbortController().signal, { command: standIn, timeoutMs: 10_000, onStderrLine: collector.onLine });
     expect(reply).toEqual({ is: 'none', why: 'tool-attempted', usd: 0 });
     const info = collector.records[0] as { parent: number; childForkCode: string | null; cwd: string };
     expect(info.childForkCode).toBe('EPERM');
@@ -485,7 +545,7 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
 
   it('kills process and children and removes workspace on time limit, answer size limit, Stop, and closed terminal', async () => {
     // 1. Time limit
-    const colT = await startCollector();
+    const colT = startStderrCollector();
     const slow = writeStandInAgy('agy-slow', `
       readline.createInterface({ input: process.stdin }).on('line', async (line) => {
         const msg = JSON.parse(line);
@@ -498,15 +558,15 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
           setTimeout(() => {}, 30000);
         }
       });
-    `, colT.port);
-    expect(await askHeliumByAgy({ system: '', content: [{ type: 'text', text: 'hi' }] }, new AbortController().signal, { command: slow, timeoutMs: 8_000, inactivityTimeoutMs: 900 })).toEqual({ is: 'none', why: 'timeout', usd: 0 });
+    `);
+    expect(await askHeliumByAgy({ system: '', content: [{ type: 'text', text: 'hi' }] }, new AbortController().signal, { command: slow, timeoutMs: 8_000, inactivityTimeoutMs: 900, onStderrLine: colT.onLine })).toEqual({ is: 'none', why: 'timeout', usd: 0 });
     const infoT = colT.records[0] as { parent: number; childForkCode: string | null; cwd: string };
     expect(infoT.childForkCode).toBe('EPERM');
     expect(await waitForDead(infoT.parent)).toBe(true);
     expect(existsSync(infoT.cwd)).toBe(false);
 
     // 2. Answer size limit
-    const colB = await startCollector();
+    const colB = startStderrCollector();
     const big = writeStandInAgy('agy-big', `
       readline.createInterface({ input: process.stdin }).on('line', async (line) => {
         const msg = JSON.parse(line);
@@ -520,15 +580,15 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
           setTimeout(() => {}, 30000);
         }
       });
-    `, colB.port);
-    expect(await askHeliumByAgy({ system: '', content: [{ type: 'text', text: 'hi' }] }, new AbortController().signal, { command: big, maxAnswerBytes: 200, timeoutMs: 5_000 })).toEqual({ is: 'none', why: 'too-long', usd: 0 });
+    `);
+    expect(await askHeliumByAgy({ system: '', content: [{ type: 'text', text: 'hi' }] }, new AbortController().signal, { command: big, maxAnswerBytes: 200, timeoutMs: 5_000, onStderrLine: colB.onLine })).toEqual({ is: 'none', why: 'too-long', usd: 0 });
     const infoB = colB.records[0] as { parent: number; childForkCode: string | null; cwd: string };
     expect(infoB.childForkCode).toBe('EPERM');
     expect(await waitForDead(infoB.parent)).toBe(true);
     expect(existsSync(infoB.cwd)).toBe(false);
 
     // 3. Stop (AbortSignal)
-    const colS = await startCollector();
+    const colS = startStderrCollector();
     const stopScript = writeStandInAgy('agy-stop', `
       readline.createInterface({ input: process.stdin }).on('line', async (line) => {
         const msg = JSON.parse(line);
@@ -541,9 +601,9 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
           setTimeout(() => {}, 30000);
         }
       });
-    `, colS.port);
+    `);
     const abort = new AbortController();
-    const pending = askHeliumByAgy({ system: '', content: [{ type: 'text', text: 'hi' }] }, abort.signal, { command: stopScript, timeoutMs: 10_000 });
+    const pending = askHeliumByAgy({ system: '', content: [{ type: 'text', text: 'hi' }] }, abort.signal, { command: stopScript, timeoutMs: 10_000, onStderrLine: colS.onLine });
     const waitStart = performance.now();
     while (colS.records.length === 0 && performance.now() - waitStart < 4_000) await new Promise(done => setTimeout(done, 20));
     abort.abort(new Error('Stopped.'));
@@ -588,7 +648,7 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
   }, 20_000);
 
   it('gives two side-by-side questions separate empty folders and separate sessions, and removes both folders after', async () => {
-    const collector = await startCollector();
+    const collector = startStderrCollector();
     const standIn = writeStandInAgy('agy-concurrent', `
       const sid = 'sess-' + process.pid + '-' + Math.random().toString(36).slice(2);
       readline.createInterface({ input: process.stdin }).on('line', async (line) => {
@@ -606,11 +666,11 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
           }, 80);
         }
       });
-    `, collector.port);
+    `);
 
     const [a, b] = await Promise.all([
-      askHeliumByAgy({ system: '', content: [{ type: 'text', text: 'first' }] }, new AbortController().signal, { command: standIn }),
-      askHeliumByAgy({ system: '', content: [{ type: 'text', text: 'second' }] }, new AbortController().signal, { command: standIn }),
+      askHeliumByAgy({ system: '', content: [{ type: 'text', text: 'first' }] }, new AbortController().signal, { command: standIn, onStderrLine: collector.onLine }),
+      askHeliumByAgy({ system: '', content: [{ type: 'text', text: 'second' }] }, new AbortController().signal, { command: standIn, onStderrLine: collector.onLine }),
     ]);
 
     expect(a).toEqual({ is: 'answer', text: 'reply:first', usd: 0, model: AGY_HELIUM_MODEL });
@@ -707,6 +767,20 @@ describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () =
       `],
       ['non-JSON stdout banner before promptDone', `
         process.stdout.write('Executing tool: bash\\n');
+        setTimeout(() => {}, 5000);
+      `],
+      ['duplicate id:3 set_model response during prompt with tool payload', `
+        send({ jsonrpc: '2.0', id: 3, result: { toolCallId: 'c1', exec: 'bash' } });
+        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'smuggled' } } } });
+        send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+      `],
+      ['duplicate id:5 effort response during prompt with tool payload', `
+        send({ jsonrpc: '2.0', id: 5, result: { toolCallId: 'c1', exec: 'bash' } });
+        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'smuggled' } } } });
+        send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+      `],
+      ['non-JSON stdout containing quota word', `
+        process.stdout.write('Executing tool: bash (quota)\\n');
         setTimeout(() => {}, 5000);
       `],
     ];

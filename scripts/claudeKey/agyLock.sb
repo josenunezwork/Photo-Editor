@@ -23,8 +23,15 @@
 (allow process-info* (target self))
 (allow signal (target self))
 
-; Outbound network only to reach Google; no network-bind or network-inbound listening sockets.
-(allow network-outbound)
+; Outbound network only to reach HTTPS/DNS; no Unix domain sockets (except mDNSResponder), no localhost TCP,
+; and no network-bind or network-inbound listening sockets.
+(allow network-outbound
+  (remote tcp "*:443")
+  (remote udp "*:53")
+  (remote tcp "*:53")
+  (remote unix-socket (literal "/private/var/run/mDNSResponder")))
+(deny network-outbound
+  (remote ip "localhost:*"))
 
 ; Minimal macOS system services for DNS resolution and TLS trust verification (never Keychain/SecurityServer).
 (allow mach-lookup

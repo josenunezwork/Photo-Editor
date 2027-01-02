@@ -182,6 +182,7 @@ export async function askHeliumByAgy(
   let closed = false;
   const runState: { failure: AgyHeliumTrouble | null } = { failure: null };
   let promptDone = false;
+  let expectedResponseId: number | null = null;
   let sessionId: string | null = null;
   let setModelSent = false;
   let initialConfigOptions: unknown = null;
@@ -280,6 +281,7 @@ export async function askHeliumByAgy(
 
     const sendPrompt = () => {
       if (sessionId === null) { stop('failed'); return; }
+      expectedResponseId = AGY_ACP_ID_PROMPT;
       sendJson({
         jsonrpc: '2.0',
         id: AGY_ACP_ID_PROMPT,
@@ -298,6 +300,7 @@ export async function askHeliumByAgy(
           stop('wrong-model');
           return;
         }
+        expectedResponseId = AGY_ACP_ID_SET_EFFORT;
         sendJson({
           jsonrpc: '2.0',
           id: AGY_ACP_ID_SET_EFFORT,
@@ -305,6 +308,7 @@ export async function askHeliumByAgy(
           params: { sessionId, configId: 'thought_level', value: AGY_HELIUM_EFFORT },
         });
       } else if (sessionId !== null && needsEffort && !freshThought && initialThought?.values.includes(AGY_HELIUM_EFFORT)) {
+        expectedResponseId = AGY_ACP_ID_SET_EFFORT;
         sendJson({
           jsonrpc: '2.0',
           id: AGY_ACP_ID_SET_EFFORT,
@@ -326,10 +330,7 @@ export async function askHeliumByAgy(
       try {
         msg = JSON.parse(line);
       } catch {
-        const diag = classifyAgyFailureText(line);
-        if (diag.notSignedIn) stop('not-signed-in');
-        else if (diag.usageLimited || diag.quotaExhausted) stop('plan-used-up');
-        else stop('tool-attempted');
+        stop('tool-attempted');
         return;
       }
       if (!isRecord(msg) || msg.jsonrpc !== '2.0') {
@@ -380,7 +381,7 @@ export async function askHeliumByAgy(
         return;
       }
 
-      if (!isAllowedAgyResponseEnvelope(msg)) {
+      if (!isAllowedAgyResponseEnvelope(msg) || msg.id !== expectedResponseId) {
         stop('tool-attempted');
         return;
       }
@@ -397,6 +398,7 @@ export async function askHeliumByAgy(
       }
 
       if (msg.id === AGY_ACP_ID_INITIALIZE && isRecord(msg.result)) {
+        expectedResponseId = AGY_ACP_ID_SESSION_NEW;
         sendJson({
           jsonrpc: '2.0',
           id: AGY_ACP_ID_SESSION_NEW,
@@ -427,6 +429,7 @@ export async function askHeliumByAgy(
           return;
         }
         setModelSent = true;
+        expectedResponseId = AGY_ACP_ID_SET_MODEL;
         sendJson({
           jsonrpc: '2.0',
           id: AGY_ACP_ID_SET_MODEL,
@@ -437,6 +440,7 @@ export async function askHeliumByAgy(
       }
 
       if (msg.id === AGY_ACP_ID_SET_MODEL && isRecord(msg.result)) {
+        expectedResponseId = null;
         if (msg.result.configOptions !== undefined) postSetModelConfigOptions = msg.result.configOptions;
         postSetModelSnapshot = mergeAgyModelSnapshot(postSetModelSnapshot, readAgyModelSnapshot(msg.result));
         advanceAfterModel();
@@ -444,6 +448,7 @@ export async function askHeliumByAgy(
       }
 
       if (msg.id === AGY_ACP_ID_SET_EFFORT && isRecord(msg.result)) {
+        expectedResponseId = null;
         if (msg.result.configOptions !== undefined) postSetModelConfigOptions = msg.result.configOptions;
         postSetModelSnapshot = mergeAgyModelSnapshot(postSetModelSnapshot, readAgyModelSnapshot(msg.result));
         sendPrompt();
@@ -451,6 +456,7 @@ export async function askHeliumByAgy(
       }
 
       if (msg.id === AGY_ACP_ID_PROMPT && isRecord(msg.result)) {
+        expectedResponseId = null;
         if (!isAllowedPlainTextPromptResult(msg.result)) {
           stop('tool-attempted');
           return;
@@ -535,6 +541,7 @@ export async function askHeliumByAgy(
     if (signal.aborted) {
       onAbort();
     } else {
+      expectedResponseId = AGY_ACP_ID_INITIALIZE;
       sendJson({
         jsonrpc: '2.0',
         id: AGY_ACP_ID_INITIALIZE,
