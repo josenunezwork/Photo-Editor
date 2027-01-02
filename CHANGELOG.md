@@ -14,6 +14,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Keep and Undo on Ask's sheet (2027-01-01)
+- Partial Undo, single-photo Undo, and Undo All in Ask now update the sheet and the card after Keep photo by photo: only photos that Undo actually took back can be kept again, while photos you changed or removed stay as you left them instead of being kept a second time.
+
 ### Ask has a motto (2027-01-01)
 - “Your wish is my command” stands in Ask's empty field and above the help of the `ask` command.
 

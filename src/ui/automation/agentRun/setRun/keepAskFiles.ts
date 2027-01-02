@@ -39,12 +39,15 @@ export const keepAskFiles: HomeProject['keep'] = async (projectId, made, words, 
   const why = new Map<number, 'unsaved' | 'changed' | 'open'>(), alone = made.flatMap(({ of }, at) => (of ? [] : [at])), versions: Parameters<typeof keepSet>[1][number][] = [];
   let failed: string | null = null, count = 0;
   for (const [at, one] of made.entries()) if (one.of) {
+    if (signal.aborted) return;
     const facts = await factsOf(one.of);
+    if (signal.aborted) return;
     if (facts === null) why.set(at, 'changed'); else versions.push({ tileId: String(at), ref: one.of.ref, file: facts === 'saved' ? null : facts, picture: () => { onPicture(count); return one.picture(); } });
   }
+  if (signal.aborted) return;
   await keepSet(projectId, versions, words, signal, (one) => {
     const at = Number(one.tileId);
-    if ('tile' in one) { count += 1; tell(at, { is: 'version' }); return; }
+    if ('tile' in one) { count += 1; tell(at, { is: 'version' }, { id: made[at]!.of!.ref.id, tile: one.tile }); return; }
     const reason = ([[COPY.unsaved, 'unsaved'], [COPY.changed, 'changed'], [COPY.isOpen, 'open']] as const).find(([says]) => says === one.refused);
     if (reason) why.set(at, reason[1]); else failed ??= one.refused;
   }, { most: made.length, put: async (add) => {
@@ -52,10 +55,12 @@ export const keepAskFiles: HomeProject['keep'] = async (projectId, made, words, 
     for (const at of [...alone, ...why.keys()].sort((a, b) => a - b)) {
       if (signal.aborted || failed !== null) break;
       onPicture(count);
-      try { add(await addPhoto(projectId, made[at]!)); } catch (error) { failed = error instanceof StorageFullError ? error.message : COPY.failed; break; }
+      let added: LibraryDocumentRef;
+      try { added = await addPhoto(projectId, made[at]!); add(added); } catch (error) { failed = error instanceof StorageFullError ? error.message : COPY.failed; break; }
       count += 1;
-      tell(at, { is: 'photo', ...(why.has(at) ? { why: why.get(at)! } : {}) });
+      tell(at, { is: 'photo', ...(why.has(at) ? { why: why.get(at)! } : {}) }, { id: added.id, tile: added.source.kind === 'snapshot' ? added.source.tileDocumentId : '' });
     }
   } });
+  if (!signal.aborted && count < made.length) failed ??= COPY.failed;
   if (failed !== null) throw new Error(failed);
 };

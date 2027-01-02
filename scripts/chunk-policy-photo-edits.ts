@@ -192,6 +192,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/ask-face-lazy/sheetCopy.ts',
     'src/ui/canvas/ask-face-lazy/sheetGrid.ts',
     'src/ui/canvas/ask-face-lazy/surelyKept.ts',
+    'src/ui/canvas/ask-face-lazy/WentLine.tsx',
     'src/ui/canvas/ask-face-lazy/AskFaceWindow.tsx',
     'src/ui/canvas/ask-face-lazy/askAhead.ts',
     'src/ui/canvas/ask-face-lazy/askFaceCopy.ts',
