@@ -14,11 +14,15 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Keep and Undo on Ask's sheet (2027-01-01)
+- Partial Undo, single-photo Undo, and Undo All in Ask now update the sheet and the card after Keep photo by photo: only photos that Undo actually took back can be kept again, while photos you changed or removed stay as you left them instead of being kept a second time.
+
 ### Ask has a motto (2027-01-01)
 - “Your wish is my command” stands in Ask's empty field and above the help of the `ask` command.
 
 ### Layered files in `ask -- python` (2027-01-01)
 - `python` takes the layered files (.psd, .psb) that you give it, alone or in a folder. Your Claude sees the finished picture and a list of the layers before it writes, and two groups of one name can be told apart. Your file is never changed.
+- `kit.take("Pricing")` lifts a live layer or group out of a layered file so you can edit its words with `.set(...)` and lay it into a `cg.doc` with `add(part, at=(x, y), width=...)`, keeping live text, shapes, masks, clipping, blend modes, opacity and effects, and naming anything that had to become pixels.
 
 ### Ask asks less often (2027-01-01)
 - Ask no longer has a program written again only because its looks are used up.

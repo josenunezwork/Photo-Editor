@@ -69,6 +69,8 @@ Sets, layouts and cards
 {grid}
 {fit}
 {layered}
+Take a live layer or group out of a layered file into a new cg.doc (text, shapes, masks, clipping, blend modes, opacity and effects stay live; anything that cannot becomes pixels and is named):
+  part = kit.take("Pricing"); part.set({"Price": "$99"}); out.add(part, at=(x, y), width=1440)
 {variants}
 
 Files

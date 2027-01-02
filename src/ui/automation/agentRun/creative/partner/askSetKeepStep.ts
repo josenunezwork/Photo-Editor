@@ -6,7 +6,7 @@ import { beginProjectStep } from '@/state/projectLongStep';
 import { retireProjectChange } from '@/state/projectUndoStack';
 import { useLibraryStore } from '@/state/libraryStore';
 import {
-  askSetKeepAllSnapshot, subscribeAskSetKeepAll, subscribeAskSetKeepSettled,
+  askSetKeepAllSnapshot, removeAskSetKeepBatchEntry, subscribeAskSetKeepAll, subscribeAskSetKeepSettled,
   type AskSetUndoOutcome, type StoredAskSetKeepBatch, type StoredAskSetKeepEntry, type UndoAllLeftAlone,
 } from './askSetKeepAllBatch';
 import { ASK_KEEP_STEP_COPY as COPY } from './askSetKeepStepCopy';
@@ -50,6 +50,14 @@ function keptChange(owner: Omit<StoredAskSetKeepBatch, 'entries'>, kept: readonl
     try {
       const outcome = await takeBackKeep({ project: { id: projectId, createdAt }, kept: only ? chosen().length : kept.length,
         stillKept: async () => ({ refIds: chosen().map(photo => photo.refId), wait: waitFor(projectId, tilesOf(chosen())) }),
+        onMissing: (missingIds) => {
+          for (const refId of missingIds) {
+            const photo = left.get(refId);
+            if (!photo) continue;
+            left.delete(refId);
+            if (photo.entry) removeAskSetKeepBatchEntry(projectId, refId, photo.entry.keptTileDocumentId, 'changed');
+          }
+        },
         undo: (photos, signal, onProgress) => takeBack(owner, [...left.values()].filter(photo => photos.has(photo.refId)), photos, signal, onProgress, undoStored) });
       return only && left.size ? { ...outcome, staysNewest: true as const } : outcome;
     } finally {
