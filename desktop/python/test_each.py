@@ -81,9 +81,23 @@ class Each(unittest.TestCase):
         self.assertEqual([len(late) + len(late.left), {one.why for one in late.left} <= {'there was no time left for it', 'the work on it took too long and was stopped'}, 1 <= len(late) < 4], [4, True, True])
 
     def test_it_is_never_stopped_in_the_middle_of_a_message_to_the_app(self):
-        self.desk.seconds, until = 0.4, time.perf_counter() + 0.5
-        self.desk.is_speaking = lambda: time.perf_counter() < until
-        made = cg.each({'a.png': PLAIN['a.png'], 'b.png': PLAIN['b.png']}, lambda one: one.name == 'a.png' and time.sleep(0.45) or one.img)
+        self.desk.seconds, self.began, speaking, checked = 0.4, time.perf_counter(), True, 0
+        def is_speaking():
+            nonlocal checked
+            checked += 1
+            return speaking
+        self.desk.is_speaking = is_speaking
+        def work(one):
+            nonlocal speaking
+            if one.name == 'a.png':
+                deadline = time.perf_counter() + 2.0
+                while checked < 2 and time.perf_counter() < deadline:
+                    time.sleep(0.02)
+                return one.img
+            speaking = False
+            return one.img
+        made = cg.each({'a.png': PLAIN['a.png'], 'b.png': PLAIN['b.png']}, work)
+        self.assertGreaterEqual(checked, 2)
         self.assertEqual(made[0].name, 'a.png')
 
     def handed_over(self, made):
