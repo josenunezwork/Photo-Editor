@@ -452,6 +452,69 @@ class PartsTest(unittest.TestCase):
         self.assertFalse(res_anyway[1].ok)
         self.assertIn('hidden, not filled', res_anyway[1].why)
 
+    def test_convex_hull_overhang_above_filled_overlap_does_not_flag_hidden_not_filled(self):
+        yy, xx = np.mgrid[:H, :W]
+        floor_true = np.zeros((H, W), np.float32)
+        floor_true[120:180, :] = 1.0
+        big_box = _soft_rect(60, 30, 180, 175, blur=0.0)
+        bottle = _soft_rect(80, 30, 160, 165, blur=0.0)
+        narrow = _soft_rect(108, 30, 132, 165, blur=0.0)
+
+        # 1. Flat floor with 1px mask jitter + box, fill='anyway' -> 100% overlap filled, ok=True.
+        floor_jit = floor_true.copy()
+        floor_jit[119, 10:15] = 1.0
+        floor_jit[119, 225:230] = 1.0
+        img_jit = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (BLUE, floor_jit), (RED, big_box)])
+        with mock.patch.object(link, 'desk', FakeDesk({'box': [big_box], 'floor': [floor_jit]})):
+            res_jit, _ = _quiet(lambda: cg.parts(img_jit, ['box', 'floor', 'the rest'], fill='anyway'))
+        self.assertTrue(res_jit[1].ok, res_jit[1].why)
+        self.assertEqual(res_jit[1].why, '')
+        self.assertTrue((res_jit[1].guessed[(floor_jit > 0.5) & (big_box > 0.5)] > 0).all())
+
+        # 2. Flat floor with 2px curved top edge + bottle, fill='anyway' -> 100% overlap filled, ok=True.
+        floor_curve = (yy >= (120 + 2 * np.sin(np.pi * xx / W))).astype(np.float32)
+        img_curve = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (BLUE, floor_curve), (RED, bottle)])
+        with mock.patch.object(link, 'desk', FakeDesk({'bottle': [bottle], 'floor': [floor_curve]})):
+            res_curve, _ = _quiet(lambda: cg.parts(img_curve, ['bottle', 'floor', 'the rest'], fill='anyway'))
+        self.assertTrue(res_curve[1].ok, res_curve[1].why)
+        self.assertEqual(res_curve[1].why, '')
+
+        # 3. Exact flat floor + box without "the rest", fill='anyway' -> floor ok=True.
+        img_nr = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (BLUE, floor_true), (RED, big_box)])
+        with mock.patch.object(link, 'desk', FakeDesk({'box': [big_box], 'floor': [floor_true]})):
+            res_nr, _ = _quiet(lambda: cg.parts(img_nr, ['box', 'floor'], fill='anyway'))
+        self.assertTrue(res_nr[1].ok, res_nr[1].why)
+        self.assertEqual(res_nr[1].why, '')
+
+        # 4. Narrow bottle over 2px curved flat and textured floors under fill='small' -> filled cleanly, ok=True.
+        img_small_flat = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (BLUE, floor_curve), (RED, narrow)])
+        with mock.patch.object(link, 'desk', FakeDesk({'bottle': [narrow], 'floor': [floor_curve]})):
+            res_sf, _ = _quiet(lambda: cg.parts(img_small_flat, ['bottle', 'floor', 'the rest'], fill='small'))
+        self.assertTrue(res_sf[1].ok, res_sf[1].why)
+        self.assertEqual(res_sf[1].why, '')
+        self.assertTrue((res_sf[1].guessed[(floor_curve > 0.5) & (narrow > 0.5)] > 0).all())
+
+        tex = np.dstack([
+            np.clip(80 + 0.4 * xx + 35 * np.sin(yy / 7.0), 0, 255),
+            np.clip(140 + 0.2 * yy + 35 * np.cos(xx / 9.0), 0, 255),
+            np.clip(90 + 30 * np.sin((xx + yy) / 11.0), 0, 255),
+        ]).astype(np.float32)
+        bg_rgba = np.dstack([tex.astype(np.uint8), np.full((H, W), 255, np.uint8)])
+        img_small_tex = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (tex, floor_curve), (RED, narrow)])
+        with mock.patch.object(link, 'desk', FakeDesk({'bottle': [narrow], 'floor': [floor_curve]}, clear_ground=bg_rgba)):
+            res_st, _ = _quiet(lambda: cg.parts(img_small_tex, ['bottle', 'floor', 'the rest'], fill='small'))
+        self.assertNotIn('hidden, not filled', res_st[1].why)
+        self.assertTrue((res_st[1].guessed[(floor_curve > 0.5) & (narrow > 0.5)] > 0).all())
+
+        # 5. Partial overlap plus a genuine deep concave cutout still flags 'hidden, not filled' under fill='anyway'.
+        floor_partial = floor_true.copy()
+        floor_partial[120:165, 115:170] = 0.0
+        img_part = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (BLUE, floor_true), (RED, bottle)])
+        with mock.patch.object(link, 'desk', FakeDesk({'bottle': [bottle], 'floor': [floor_partial]})):
+            res_part, _ = _quiet(lambda: cg.parts(img_part, ['bottle', 'floor', 'the rest'], fill='anyway'))
+        self.assertFalse(res_part[1].ok)
+        self.assertIn('hidden, not filled', res_part[1].why)
+
     def test_genuine_background_holes_and_gaps_stay_in_the_rest(self):
         # 1. Enclosed 9px green background hole inside a solid red mug handle stays in "the rest".
         mug = np.zeros((H, W), np.float32)

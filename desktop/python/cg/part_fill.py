@@ -94,11 +94,11 @@ def hidden_hole(seen, raw_mask, occluded, is_rest, min_hole_pixels=MIN_HOLE_PIXE
         n_h, h_cc, stats, _ = cv2.connectedComponentsWithStats(true_hole.astype(np.uint8), connectivity=8)
         keep = np.flatnonzero(stats[1:, cv2.CC_STAT_AREA] >= min_hole_pixels) + 1
         true_hole = np.isin(h_cc, keep) if len(keep) else np.zeros_like(occluded)
-    # 2. Concave cutouts within seen's hull(s) occupied by front parts (works even when a finder gap exceeds GAP_BRIDGE).
+    # 2. Concave cutouts within seen's hull(s) occupied by front parts outside true_hole (works even when a finder gap exceeds GAP_BRIDGE).
     hull_hole = np.zeros_like(occluded)
-    # Check occluded pixels sitting directly inside seen's convex hull (catches deep cutouts even across gaps > GAP_BRIDGE or on large walls).
-    occ_in_hull = (hull_mask > 0) & ~seen & occluded
+    occ_in_hull = (hull_mask > 0) & ~seen & ~true_hole & occluded
     if occ_in_hull.any():
+        dist_hull = cv2.distanceTransform((~(seen | true_hole)).astype(np.uint8), cv2.DIST_L2, 5)
         min_bay_area = max(100, int(0.003 * seen_area))
         min_bay_reach = 12.0
         n_b, b_cc, b_stats, _ = cv2.connectedComponentsWithStats(occ_in_hull.astype(np.uint8), connectivity=8)
@@ -106,7 +106,7 @@ def hidden_hole(seen, raw_mask, occluded, is_rest, min_hole_pixels=MIN_HOLE_PIXE
             if int(b_stats[k, cv2.CC_STAT_AREA]) < min_bay_area:
                 continue
             comp = b_cc == k
-            if float(dist[comp].max()) >= min_bay_reach:
+            if float(dist_hull[comp].max()) >= min_bay_reach:
                 hull_hole |= comp
     return true_hole, true_hole | hull_hole
 
@@ -286,7 +286,7 @@ def fill_flat_behind(img, built, alpha_u8, rgb_u8, guessed, entry, c_flat, occlu
     if fill == 'anyway':
         to_fill = true_hole
         if hull_only.any():
-            dist = cv2.distanceTransform((~seen).astype(np.uint8), cv2.DIST_L2, 5)
+            dist = cv2.distanceTransform((~(seen | to_fill)).astype(np.uint8), cv2.DIST_L2, 5)
             part_ok = False
             whys.append(f'hidden, not filled (up to {int(round(float(dist[hull_only].max())))} px from seen pixels).')
     else:
